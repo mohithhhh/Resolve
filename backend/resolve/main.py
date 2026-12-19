@@ -4,6 +4,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from resolve.config import get_settings
+from resolve.observability import tracing_status
 
 
 def create_app() -> FastAPI:
@@ -18,8 +19,8 @@ def create_app() -> FastAPI:
     )
 
     @app.get("/api/health")
-    async def health() -> dict[str, str]:
-        return {"status": "ok"}
+    async def health() -> dict[str, object]:
+        return {"status": "ok", "tracing": tracing_status()}
 
     return app
 
