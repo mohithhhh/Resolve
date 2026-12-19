@@ -1,15 +1,25 @@
 """FastAPI application."""
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from resolve.checkpoint import close_checkpointer
 from resolve.config import get_settings
 from resolve.observability import tracing_status
 
 
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    yield
+    await close_checkpointer()
+
+
 def create_app() -> FastAPI:
     settings = get_settings()
-    app = FastAPI(title="Resolve API", version="0.1.0")
+    app = FastAPI(title="Resolve API", version="0.1.0", lifespan=lifespan)
 
     app.add_middleware(
         CORSMiddleware,
