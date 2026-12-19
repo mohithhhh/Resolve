@@ -1,1 +1,70 @@
 # Resolve
+
+An AI customer-support agent for a fictional SaaS company. Resolve answers questions from a
+knowledge base, looks up account data, and drafts refunds or plan changes that a human must
+approve before they go through. An admin console shows traces, eval scores and cost.
+
+> Status: under active development. See [ROADMAP.md](ROADMAP.md) for progress.
+
+## Stack
+
+| Layer | Tools |
+|---|---|
+| Frontend | React, TypeScript, Vite, Tailwind CSS |
+| Backend | FastAPI (Python), deployed as a Vercel Function |
+| Agent | LangGraph (graph, state, human-in-the-loop), LangChain (models, tools, retrievers) |
+| Memory | Postgres (Neon) via `langgraph-checkpoint-postgres` |
+| Observability | Langfuse (production traces, cost, prompts, feedback), LangSmith (Studio, offline evals) |
+| Hosting | Vercel |
+
+### Why both Langfuse and LangSmith?
+
+- **LangSmith** is used while building: LangGraph Studio for stepping through the graph, and
+  offline eval experiments on the golden dataset.
+- **Langfuse** is used in production: live traces, cost and latency per conversation, versioned
+  prompts and user feedback scores. It is open source and can be self-hosted.
+
+## Project layout
+
+```
+api/index.py        Vercel entrypoint (imports the FastAPI app)
+backend/resolve/    FastAPI app, LangGraph graph, tools, observability
+backend/tests/      pytest suite (runs without API keys)
+frontend/           React + TypeScript chat UI
+langgraph.json      LangGraph Studio config
+vercel.json         Vercel build and routing config
+```
+
+## Running locally
+
+Requirements: Python 3.12+, Node 20+.
+
+```bash
+cp .env.example .env          # fill in the keys you have
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements-dev.txt
+uvicorn resolve.main:app --app-dir backend --reload --port 8000
+```
+
+In a second terminal:
+
+```bash
+cd frontend
+npm install
+npm run dev                   # http://localhost:5173, proxies /api to :8000
+```
+
+Without `DATABASE_URL`, conversations are kept in memory. Without Langfuse or LangSmith keys,
+tracing is simply off.
+
+## Tests
+
+```bash
+pytest
+```
+
+The tests use a fake chat model, so they need no API keys or database.
+
+## License
+
+MIT

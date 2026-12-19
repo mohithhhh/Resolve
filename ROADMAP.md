@@ -1,0 +1,64 @@
+# Roadmap
+
+Work is split into weeks. Each item is a small, self-contained change.
+
+## Week 1: Foundation
+
+- [ ] README and roadmap
+- [ ] Settings module and Python dependencies
+- [ ] FastAPI app with health endpoint
+- [ ] Chat model factory, Langfuse and LangSmith tracing
+- [ ] LangGraph agent graph with a first tool (order lookup)
+- [ ] Postgres checkpointer with in-memory fallback
+- [ ] Streaming chat endpoint (SSE) and thread history endpoint
+- [ ] Backend test suite with a fake chat model
+- [ ] React + TypeScript chat UI with streaming
+- [ ] Vercel config, LangGraph Studio config, CI workflow
+
+## Week 2: RAG
+
+- [ ] Seed help-center articles for the fictional company (about 50 markdown files)
+- [ ] Ingest script: split, embed, store in pgvector
+- [ ] Keyword search (Postgres full-text) next to vector search
+- [ ] Hybrid retrieval with reciprocal rank fusion
+- [ ] Reranker step
+- [ ] Knowledge tool wired into the graph
+- [ ] Grade retrieved documents; rewrite the question and retry when they are not relevant
+- [ ] Citations in the answer and in the UI
+- [ ] "I don't know" path when the knowledge base has no answer
+- [ ] Tests for retrieval and the retry loop
+
+## Week 3: Multiple agents and approvals
+
+- [ ] Seed data: customers, orders, subscriptions (SQL schema + seed script)
+- [ ] SQL tools for orders, subscriptions and refunds
+- [ ] MCP server exposing the account tools; load them with `langchain-mcp-adapters`
+- [ ] Supervisor graph routing to knowledge, account and action agents
+- [ ] Structured output for intent, sentiment and escalation
+- [ ] Refunds over $50 pause the graph with `interrupt()`
+- [ ] Approval API: list pending, approve, reject, resume
+- [ ] Admin approval queue in the UI
+- [ ] Long-term customer memory with the LangGraph store
+- [ ] Tests for routing and the approval flow
+
+## Week 4: Evals and guardrails
+
+- [ ] Golden dataset (about 100 questions with expected answers and sources)
+- [ ] LLM-as-judge evaluators: faithfulness, relevance, routing accuracy
+- [ ] Tool-call correctness evaluator
+- [ ] Eval runner publishing to LangSmith experiments and Langfuse scores
+- [ ] GitHub Action that runs evals on pull requests and fails on regressions
+- [ ] PII redaction middleware
+- [ ] Prompt-injection detection
+- [ ] Groundedness check before sending answers
+- [ ] Prompts moved to Langfuse prompt management
+- [ ] Thumbs up/down in the UI recorded as Langfuse scores
+
+## Week 5: Polish
+
+- [ ] Admin dashboard: cost per conversation, latency, eval scores over time
+- [ ] Rate limiting with Upstash Redis
+- [ ] Public demo mode with seeded customers
+- [ ] Architecture diagram
+- [ ] README: live link, eval table, cost numbers, screenshots
+- [ ] Final cleanup and hardening
