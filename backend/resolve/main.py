@@ -9,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from resolve.checkpoint import close_checkpointer
 from resolve.config import get_settings
 from resolve.observability import tracing_status
+from resolve.routes.chat import router as chat_router
 
 
 @asynccontextmanager
@@ -31,6 +32,8 @@ def create_app() -> FastAPI:
     @app.get("/api/health")
     async def health() -> dict[str, object]:
         return {"status": "ok", "tracing": tracing_status()}
+
+    app.include_router(chat_router)
 
     return app
 
