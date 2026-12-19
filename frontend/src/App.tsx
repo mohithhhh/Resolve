@@ -1,0 +1,69 @@
+import { useEffect, useRef } from 'react'
+import { Composer } from './components/Composer'
+import { MessageBubble } from './components/MessageBubble'
+import { useChat } from './lib/useChat'
+
+const SUGGESTIONS = ['What is the status of order NW-1001?', 'Why did my payment for NW-1003 fail?']
+
+export default function App() {
+  const { messages, streaming, activity, error, send, newConversation } = useChat()
+  const bottomRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
+  }, [messages, activity])
+
+  return (
+    <div className="flex h-full flex-col bg-slate-50">
+      <header className="flex items-center justify-between border-b border-slate-200 bg-white px-4 py-3">
+        <div>
+          <h1 className="text-base font-semibold text-slate-900">Northwind Cloud Support</h1>
+          <p className="text-xs text-slate-500">Powered by Resolve</p>
+        </div>
+        <button
+          onClick={newConversation}
+          className="rounded-lg px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-100"
+        >
+          New conversation
+        </button>
+      </header>
+
+      <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-3 overflow-y-auto p-4">
+        {messages.length === 0 && (
+          <div className="m-auto text-center">
+            <p className="mb-3 text-sm text-slate-500">Hi! How can we help today?</p>
+            <div className="flex flex-wrap justify-center gap-2">
+              {SUGGESTIONS.map((s) => (
+                <button
+                  key={s}
+                  onClick={() => send(s)}
+                  className="rounded-full bg-white px-3 py-1.5 text-xs text-slate-700 ring-1 ring-slate-200 hover:ring-indigo-400"
+                >
+                  {s}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+        {messages.map((m) => (
+          <MessageBubble key={m.id} message={m} />
+        ))}
+        {streaming && (
+          <p className="text-xs text-slate-400" aria-live="polite">
+            {activity ?? 'Typing…'}
+          </p>
+        )}
+        {error && (
+          <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
+            {error}
+          </p>
+        )}
+        <div ref={bottomRef} />
+      </main>
+
+      <div className="mx-auto w-full max-w-3xl">
+        <Composer disabled={streaming} onSend={send} />
+      </div>
+    </div>
+  )
+}

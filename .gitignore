@@ -226,3 +226,4 @@ __marimo__/
 .vercel
 node_modules/
 frontend/dist/
+!frontend/src/lib/
