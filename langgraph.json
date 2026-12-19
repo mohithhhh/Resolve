@@ -1,0 +1,9 @@
+{
+  "$schema": "https://langgra.ph/schema.json",
+  "python_version": "3.12",
+  "dependencies": ["."],
+  "graphs": {
+    "resolve": "./backend/resolve/studio.py:graph"
+  },
+  "env": ".env"
+}

@@ -4,16 +4,16 @@ Work is split into weeks. Each item is a small, self-contained change.
 
 ## Week 1: Foundation
 
-- [ ] README and roadmap
-- [ ] Settings module and Python dependencies
-- [ ] FastAPI app with health endpoint
-- [ ] Chat model factory, Langfuse and LangSmith tracing
-- [ ] LangGraph agent graph with a first tool (order lookup)
-- [ ] Postgres checkpointer with in-memory fallback
-- [ ] Streaming chat endpoint (SSE) and thread history endpoint
-- [ ] Backend test suite with a fake chat model
-- [ ] React + TypeScript chat UI with streaming
-- [ ] Vercel config, LangGraph Studio config, CI workflow
+- [x] README and roadmap
+- [x] Settings module and Python dependencies
+- [x] FastAPI app with health endpoint
+- [x] Chat model factory, Langfuse and LangSmith tracing
+- [x] LangGraph agent graph with a first tool (order lookup)
+- [x] Postgres checkpointer with in-memory fallback
+- [x] Streaming chat endpoint (SSE) and thread history endpoint
+- [x] Backend test suite with a fake chat model
+- [x] React + TypeScript chat UI with streaming
+- [x] Vercel config, LangGraph Studio config, CI workflow
 
 ## Week 2: RAG
 

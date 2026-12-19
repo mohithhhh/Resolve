@@ -227,3 +227,4 @@ __marimo__/
 node_modules/
 frontend/dist/
 !frontend/src/lib/
+.langgraph_api/

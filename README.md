@@ -57,13 +57,28 @@ npm run dev                   # http://localhost:5173, proxies /api to :8000
 Without `DATABASE_URL`, conversations are kept in memory. Without Langfuse or LangSmith keys,
 tracing is simply off.
 
+## LangGraph Studio
+
+```bash
+langgraph dev                 # opens Studio for the `resolve` graph
+```
+
+## Deploying to Vercel
+
+1. Import the repository in Vercel. `vercel.json` builds the frontend and serves the
+   FastAPI app from `api/index.py` under `/api`.
+2. Add the variables from `.env.example` in the project's Environment Variables settings.
+   Use Neon's pooled connection string for `DATABASE_URL`.
+3. Deploy, then open `/api/health` to confirm which tracers are on.
+
 ## Tests
 
 ```bash
 pytest
 ```
 
-The tests use a fake chat model, so they need no API keys or database.
+The tests use a scripted chat model, so they need no API keys. Set `TEST_DATABASE_URL` to a
+Postgres database to also run the checkpointer test.
 
 ## License
 
