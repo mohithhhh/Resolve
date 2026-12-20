@@ -1,4 +1,5 @@
-"""Hybrid retrieval: vector search + keyword search, merged with reciprocal rank fusion."""
+"""Hybrid retrieval: vector search + keyword search, merged with reciprocal rank fusion,
+then reranked."""
 
 import asyncio
 from typing import Any
@@ -12,6 +13,7 @@ from pydantic import ConfigDict
 from resolve.db import get_pool
 from resolve.rag.documents import load_chunks
 from resolve.rag.embeddings import get_embeddings
+from resolve.rag.rerank import get_reranker
 from resolve.rag.store import InMemoryKnowledgeStore, KnowledgeStore, PostgresKnowledgeStore, ScoredChunk
 
 RRF_K = 60
@@ -55,8 +57,10 @@ class HybridRetriever(BaseRetriever):
 
     store: Any  # KnowledgeStore
     embeddings: Embeddings
+    reranker: Any | None = None  # Reranker; None skips reranking
     k: int = 4
     candidates: int = 20  # results taken from each search before fusion
+    rerank_candidates: int = 12  # fused results passed to the reranker
 
     async def search(self, query: str) -> list[ScoredChunk]:
         embedding = await self.embeddings.aembed_query(query)
@@ -64,7 +68,10 @@ class HybridRetriever(BaseRetriever):
             self.store.vector_search(embedding, self.candidates),
             self.store.keyword_search(query, self.candidates),
         )
-        return reciprocal_rank_fusion([vector_hits, keyword_hits])[: self.k]
+        fused = reciprocal_rank_fusion([vector_hits, keyword_hits])
+        if self.reranker is None:
+            return fused[: self.k]
+        return await self.reranker.rerank(query, fused[: self.rerank_candidates], self.k)
 
     async def _aget_relevant_documents(
         self, query: str, *, run_manager: AsyncCallbackManagerForRetrieverRun
@@ -95,5 +102,7 @@ async def get_retriever() -> HybridRetriever:
                 if pool is not None
                 else await InMemoryKnowledgeStore.from_chunks(load_chunks(), embeddings)
             )
-            _retriever = HybridRetriever(store=store, embeddings=embeddings)
+            _retriever = HybridRetriever(
+                store=store, embeddings=embeddings, reranker=get_reranker()
+            )
     return _retriever

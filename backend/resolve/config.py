@@ -18,6 +18,10 @@ class Settings(BaseSettings):
     # Hosted embeddings, e.g. "openai:text-embedding-3-small". Empty = local hashing model.
     embeddings_model: str | None = None
 
+    # Cohere rerank. Empty key = local reranker.
+    cohere_api_key: str | None = None
+    rerank_model: str = "rerank-v3.5"
+
     langfuse_public_key: str | None = None
     langfuse_secret_key: str | None = None
 

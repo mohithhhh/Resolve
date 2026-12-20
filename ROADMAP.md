@@ -21,7 +21,7 @@ Work is split into weeks. Each item is a small, self-contained change.
 - [x] Ingest script: split, embed, store in pgvector
 - [x] Keyword search (Postgres full-text) next to vector search
 - [x] Hybrid retrieval with reciprocal rank fusion
-- [ ] Reranker step
+- [x] Reranker step
 - [ ] Knowledge tool wired into the graph
 - [ ] Grade retrieved documents; rewrite the question and retry when they are not relevant
 - [ ] Citations in the answer and in the UI
