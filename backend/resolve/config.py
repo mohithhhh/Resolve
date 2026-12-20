@@ -15,6 +15,9 @@ class Settings(BaseSettings):
 
     database_url: str | None = None
 
+    # Hosted embeddings, e.g. "openai:text-embedding-3-small". Empty = local hashing model.
+    embeddings_model: str | None = None
+
     langfuse_public_key: str | None = None
     langfuse_secret_key: str | None = None
 
