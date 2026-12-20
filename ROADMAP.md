@@ -17,7 +17,7 @@ Work is split into weeks. Each item is a small, self-contained change.
 
 ## Week 2: RAG
 
-- [ ] Seed help-center articles for the fictional company (about 50 markdown files)
+- [x] Seed help-center articles for the fictional company (about 50 markdown files)
 - [ ] Ingest script: split, embed, store in pgvector
 - [ ] Keyword search (Postgres full-text) next to vector search
 - [ ] Hybrid retrieval with reciprocal rank fusion
