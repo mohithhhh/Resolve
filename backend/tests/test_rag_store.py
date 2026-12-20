@@ -35,3 +35,21 @@ def test_vector_search_respects_k(store):
 def test_in_memory_store_rejects_mismatched_inputs():
     with pytest.raises(ValueError):
         InMemoryKnowledgeStore(load_chunks()[:2], [[1.0]])
+
+
+@pytest.mark.parametrize(
+    ("question", "expected_source"),
+    [
+        ("recovery codes for two-factor authentication", "account/two-factor-authentication"),
+        ("Gantt timeline dependencies", "projects/timelines"),
+        ("webhook retries", "integrations/webhooks"),
+    ],
+)
+def test_keyword_search_finds_exact_terms(store, question, expected_source):
+    results = asyncio.run(store.keyword_search(question, k=3))
+    assert results[0].chunk.source == expected_source
+
+
+def test_keyword_search_without_matches_returns_nothing(store):
+    assert asyncio.run(store.keyword_search("zebra xylophone", k=3)) == []
+    assert asyncio.run(store.keyword_search("the and of", k=3)) == []

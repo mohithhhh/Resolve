@@ -19,7 +19,7 @@ Work is split into weeks. Each item is a small, self-contained change.
 
 - [x] Seed help-center articles for the fictional company (about 50 markdown files)
 - [x] Ingest script: split, embed, store in pgvector
-- [ ] Keyword search (Postgres full-text) next to vector search
+- [x] Keyword search (Postgres full-text) next to vector search
 - [ ] Hybrid retrieval with reciprocal rank fusion
 - [ ] Reranker step
 - [ ] Knowledge tool wired into the graph

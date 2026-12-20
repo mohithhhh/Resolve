@@ -24,3 +24,8 @@ def stem(word: str) -> str:
 def tokenize(text: str) -> list[str]:
     """Lowercase, split into words, drop stopwords and stem."""
     return [stem(w) for w in _WORD.findall(text.lower()) if w not in STOPWORDS]
+
+
+def keywords(text: str) -> list[str]:
+    """Lowercase words without stopwords and without stemming (Postgres stems on its own)."""
+    return [w for w in _WORD.findall(text.lower()) if w not in STOPWORDS]

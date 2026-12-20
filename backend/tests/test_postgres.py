@@ -48,18 +48,22 @@ def test_conversation_survives_a_new_process():
     assert asyncio.run(second_instance()) == ["remember me", "Saved."]
 
 
-def test_ingest_then_vector_search():
+def test_ingest_then_vector_and_keyword_search():
     async def run():
         try:
             count = await ingest(reset=True)
             assert await ingest() == count  # re-running does not duplicate rows
             store = PostgresKnowledgeStore(await db.get_pool())
             query = HashingEmbeddings().embed_query("refund for a yearly plan")
-            return count, await store.vector_search(query, k=3)
+            vector_results = await store.vector_search(query, k=3)
+            keyword_results = await store.keyword_search("Gantt timeline dependencies", k=3)
+            assert await store.keyword_search("the and of", k=3) == []
+            return count, vector_results, keyword_results
         finally:
             await db.close_pool()
 
-    count, results = asyncio.run(run())
+    count, vector_results, keyword_results = asyncio.run(run())
     assert count > 50
-    assert results[0].chunk.source == "billing/refund-policy"
-    assert 0 < results[0].score <= 1
+    assert vector_results[0].chunk.source == "billing/refund-policy"
+    assert 0 < vector_results[0].score <= 1
+    assert keyword_results[0].chunk.source == "projects/timelines"
