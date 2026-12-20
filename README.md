@@ -54,7 +54,13 @@ npm install
 npm run dev                   # http://localhost:5173, proxies /api to :8000
 ```
 
-Without `DATABASE_URL`, conversations are kept in memory. Without Langfuse or LangSmith keys,
+To load the help-center articles into Postgres (needs the `vector` extension, which Neon has):
+
+```bash
+PYTHONPATH=backend python -m resolve.rag.ingest          # add --reset after changing EMBEDDINGS_MODEL
+```
+
+Without `DATABASE_URL`, conversations and the knowledge base are kept in memory. Without Langfuse or LangSmith keys,
 tracing is simply off.
 
 ## LangGraph Studio
