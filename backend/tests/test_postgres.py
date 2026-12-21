@@ -13,6 +13,8 @@ from resolve.config import get_settings
 from resolve.graph import build_graph
 from resolve.rag.embeddings import HashingEmbeddings
 from resolve.rag.ingest import ingest
+from resolve.rag.rerank import LexicalReranker
+from resolve.rag.retriever import HybridRetriever
 from resolve.rag.store import PostgresKnowledgeStore
 
 DATABASE_URL = os.getenv("TEST_DATABASE_URL")
@@ -67,3 +69,41 @@ def test_ingest_then_vector_and_keyword_search():
     assert vector_results[0].chunk.source == "billing/refund-policy"
     assert 0 < vector_results[0].score <= 1
     assert keyword_results[0].chunk.source == "projects/timelines"
+
+
+def test_retry_loop_with_the_postgres_retriever():
+    """A weak first query is rewritten and the second search finds the refund policy."""
+    from langchain_core.messages import ToolMessage
+
+    async def run():
+        try:
+            await ingest()
+            retriever = HybridRetriever(
+                store=PostgresKnowledgeStore(await db.get_pool()),
+                embeddings=HashingEmbeddings(),
+                reranker=LexicalReranker(),
+            )
+
+            async def provide():
+                return retriever
+
+            model = scripted(
+                AIMessage(content="", tool_calls=[{
+                    "name": "search_help_center", "args": {"query": "money back annual"}, "id": "c1",
+                }]),
+                AIMessage(content="Yes, within 14 days [1]."),
+            )
+            graph = build_graph(model, retriever_provider=provide)
+            return await graph.ainvoke(
+                {"messages": [HumanMessage("Can I get my money back on an annual plan?")]}
+            )
+        finally:
+            await db.close_pool()
+
+    state = asyncio.run(run())
+    searches = [m for m in state["messages"] if isinstance(m, ToolMessage)]
+    assert len(searches) == 2
+    assert state["knowledge"] == "found"
+    assert state["sources"][0]["source"] == "billing/refund-policy"
+    (cited,) = state["citations"].values()
+    assert [(c["number"], c["source"]) for c in cited] == [(1, "billing/refund-policy")]
