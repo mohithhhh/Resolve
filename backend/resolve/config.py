@@ -1,7 +1,7 @@
 """Application settings, read from environment variables (and `.env` locally)."""
 
 from functools import lru_cache
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
@@ -21,6 +21,9 @@ class Settings(BaseSettings):
     # Cohere rerank. Empty key = local reranker.
     cohere_api_key: str | None = None
     rerank_model: str = "rerank-v3.5"
+
+    # How retrieved documents are graded and weak queries rewritten.
+    rag_grading: Literal["llm", "lexical"] = "llm"
 
     langfuse_public_key: str | None = None
     langfuse_secret_key: str | None = None
