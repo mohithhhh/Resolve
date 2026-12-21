@@ -10,15 +10,20 @@ from langgraph.graph import START, MessagesState, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.prebuilt import ToolNode, tools_condition
 
+from resolve.graph.knowledge import RetrieverProvider, make_search_tool
 from resolve.graph.prompts import SYSTEM_PROMPT
-from resolve.graph.tools import TOOLS
+from resolve.graph.tools import lookup_order
+from resolve.rag.retriever import get_retriever
 
 
 def build_graph(
     model: BaseChatModel,
     checkpointer: BaseCheckpointSaver | None = None,
+    *,
+    retriever_provider: RetrieverProvider = get_retriever,
 ) -> CompiledStateGraph:
-    model_with_tools = model.bind_tools(TOOLS)
+    tools = [lookup_order, make_search_tool(retriever_provider)]
+    model_with_tools = model.bind_tools(tools)
 
     async def agent(state: MessagesState) -> dict:
         messages = [SystemMessage(SYSTEM_PROMPT), *state["messages"]]
@@ -27,7 +32,7 @@ def build_graph(
 
     builder = StateGraph(MessagesState)
     builder.add_node("agent", agent)
-    builder.add_node("tools", ToolNode(TOOLS))
+    builder.add_node("tools", ToolNode(tools))
     builder.add_edge(START, "agent")
     builder.add_conditional_edges("agent", tools_condition)
     builder.add_edge("tools", "agent")

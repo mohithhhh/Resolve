@@ -23,5 +23,3 @@ def lookup_order(order_id: str) -> str:
         f"amount {order['amount']}, status {order['status']}."
     )
 
-
-TOOLS = [lookup_order]
