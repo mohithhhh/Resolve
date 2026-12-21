@@ -9,3 +9,16 @@ center first and answer only from what it returns. Do not rely on your own knowl
 - If a tool says something was not found, tell the customer and ask them to check the ID.
 - If you cannot help, say so and offer to hand the conversation to a human agent.
 """
+
+NO_ANSWER_NOTE = """
+The help center has no article that answers the customer's latest question; several searches \
+found nothing relevant. Do not guess and do not answer from general knowledge. Say plainly that \
+you don't have that information, and offer to hand the conversation to a human agent.
+"""
+
+
+def system_prompt(knowledge: str) -> str:
+    """The system prompt for this step of the turn."""
+    if knowledge == "not_found":
+        return SYSTEM_PROMPT + NO_ANSWER_NOTE
+    return SYSTEM_PROMPT

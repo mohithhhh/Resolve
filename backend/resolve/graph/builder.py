@@ -22,7 +22,7 @@ from langgraph.prebuilt import ToolNode, tools_condition
 from langgraph.types import Command
 
 from resolve.graph.knowledge import SEARCH_TOOL_NAME, RetrieverProvider, make_search_tool
-from resolve.graph.prompts import SYSTEM_PROMPT
+from resolve.graph.prompts import system_prompt
 from resolve.graph.tools import lookup_order
 from resolve.rag.grading import DocumentGrader, QueryRewriter, default_grading
 from resolve.rag.retriever import get_retriever
@@ -99,7 +99,8 @@ def build_graph(
         return {"search_attempts": 0, "knowledge": "none", "sources": []}
 
     async def agent(state: AgentState) -> dict:
-        messages = [SystemMessage(SYSTEM_PROMPT), *state["messages"]]
+        prompt = system_prompt(state.get("knowledge", "none"))
+        messages = [SystemMessage(prompt), *state["messages"]]
         response = await model_with_tools.ainvoke(messages)
         return {"messages": [response]}
 

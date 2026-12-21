@@ -25,7 +25,7 @@ Work is split into weeks. Each item is a small, self-contained change.
 - [x] Knowledge tool wired into the graph
 - [x] Grade retrieved documents; rewrite the question and retry when they are not relevant
 - [ ] Citations in the answer and in the UI
-- [ ] "I don't know" path when the knowledge base has no answer
+- [x] "I don't know" path when the knowledge base has no answer
 - [ ] Tests for retrieval and the retry loop
 
 ## Week 3: Multiple agents and approvals

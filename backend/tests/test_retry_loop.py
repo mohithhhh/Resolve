@@ -85,3 +85,19 @@ def test_order_lookups_are_not_graded(retriever_provider):
     state = asyncio.run(graph.ainvoke({"messages": [("user", "NW-1001?")]}))
     assert state["search_attempts"] == 0
     assert state["messages"][-1].content == "It is paid."
+
+
+def system_text(call) -> str:
+    return call[0].content
+
+
+def test_agent_is_told_to_admit_it_does_not_know(retriever_provider):
+    _, _, _, model = run_turn(retriever_provider, "What is a good pasta recipe?", "pasta recipe")
+    final_call = model.calls[-1]
+    assert "don't have that information" in system_text(final_call)
+    assert "human agent" in system_text(final_call)
+
+
+def test_no_extra_instruction_when_an_answer_was_found(retriever_provider):
+    _, _, _, model = run_turn(retriever_provider, "How long do refunds take?", "refund how long")
+    assert "don't have that information" not in system_text(model.calls[-1])
