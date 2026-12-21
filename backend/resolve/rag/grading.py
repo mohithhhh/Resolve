@@ -114,7 +114,8 @@ def _excerpts(sources: list[Source]) -> str:
 
 class LLMDocumentGrader:
     def __init__(self, model: BaseChatModel) -> None:
-        self.model = model.with_structured_output(RelevanceGrade)
+        # JSON-schema mode works on models that do not support forced tool calling.
+        self.model = model.with_structured_output(RelevanceGrade, method="json_schema")
         self.fallback = LexicalDocumentGrader()
 
     async def grade(self, question: str, query: str, sources: list[Source]) -> bool:
