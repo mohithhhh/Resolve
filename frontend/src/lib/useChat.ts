@@ -5,6 +5,7 @@ import type { ChatMessage } from './types'
 
 const TOOL_LABELS: Record<string, string> = {
   lookup_order: 'Looking up your order',
+  search_help_center: 'Searching the help center',
 }
 
 export function toolLabel(name: string): string {
@@ -66,6 +67,10 @@ export function useChat() {
               ...prev,
               { id: crypto.randomUUID(), role: 'tool', name: data.name, content: data.content },
             ])
+          } else if (event === 'sources') {
+            setMessages((prev) =>
+              prev.map((m) => (m.id === assistantId ? { ...m, sources: data.sources } : m)),
+            )
           } else if (event === 'error') {
             setError(data.message)
           }

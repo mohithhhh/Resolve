@@ -1,5 +1,6 @@
 import { toolLabel } from '../lib/useChat'
 import type { ChatMessage } from '../lib/types'
+import { CitedText, SourceList } from './Citations'
 
 export function MessageBubble({ message }: { message: ChatMessage }) {
   if (message.role === 'tool') {
@@ -23,7 +24,10 @@ export function MessageBubble({ message }: { message: ChatMessage }) {
           isUser ? 'bg-indigo-600 text-white' : 'bg-white text-slate-800 ring-1 ring-slate-200'
         }`}
       >
-        {message.content}
+        {isUser ? message.content : <CitedText text={message.content} />}
+        {!isUser && message.sources && message.sources.length > 0 && (
+          <SourceList sources={message.sources} />
+        )}
       </div>
     </div>
   )

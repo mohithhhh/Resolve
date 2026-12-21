@@ -3,7 +3,11 @@ import { Composer } from './components/Composer'
 import { MessageBubble } from './components/MessageBubble'
 import { useChat } from './lib/useChat'
 
-const SUGGESTIONS = ['What is the status of order NW-1001?', 'Why did my payment for NW-1003 fail?']
+const SUGGESTIONS = [
+  'Can I get a refund on a yearly plan?',
+  'What is the status of order NW-1001?',
+  'How do I set up single sign-on?',
+]
 
 export default function App() {
   const { messages, streaming, activity, error, send, newConversation } = useChat()
