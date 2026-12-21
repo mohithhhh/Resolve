@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 from langgraph.checkpoint.memory import InMemorySaver
 
 from resolve.agent import get_agent
+from resolve.config import get_settings
 from resolve.graph import build_graph
 from resolve.main import app
 from resolve.rag.documents import load_chunks
@@ -31,9 +32,14 @@ def retriever_provider(retriever):
 
 
 @pytest.fixture(autouse=True)
-def _no_tracing(monkeypatch: pytest.MonkeyPatch) -> None:
+def _offline_settings(monkeypatch: pytest.MonkeyPatch):
+    """No tracing and no model calls for grading: tests run without any API keys."""
     for name in ("LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY", "LANGSMITH_TRACING"):
         monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("RAG_GRADING", "lexical")
+    get_settings.cache_clear()
+    yield
+    get_settings.cache_clear()
 
 
 @pytest.fixture

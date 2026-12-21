@@ -92,3 +92,17 @@ def test_request_validation(make_client):
     assert client.post("/api/chat", json={"thread_id": "bad id!", "message": "x"}).status_code == 422
     assert client.post("/api/chat", json={"thread_id": "thread-004", "message": ""}).status_code == 422
     assert client.get("/api/threads/bad!").status_code == 422
+
+
+def test_chat_streams_retried_searches(make_client):
+    client = make_client(scripted(
+        tool_call("search_help_center", query="money back annual"),
+        AIMessage(content="Yearly plans can be refunded within 14 days."),
+    ))
+
+    response = client.post("/api/chat", json={
+        "thread_id": "thread-005", "message": "Can I get my money back on an annual plan?",
+    })
+
+    names = [name for name, _ in parse_events(response.text)]
+    assert names == ["tool_call", "tool_result", "tool_call", "tool_result", "token", "done"]

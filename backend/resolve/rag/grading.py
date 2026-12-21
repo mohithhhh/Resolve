@@ -74,13 +74,18 @@ class LexicalQueryRewriter:
         text = question.lower()
         for phrase, replacement in SYNONYMS.items():
             text = re.sub(rf"\b{re.escape(phrase)}\b", replacement, text)
-        query = " ".join(dict.fromkeys(keywords(text)))
+        question_words = list(dict.fromkeys(keywords(question)))
+        last = previous_queries[-1] if previous_queries else ""
+        candidates = [
+            " ".join(dict.fromkeys(keywords(text))),  # help-center vocabulary
+            " ".join(question_words),
+            " ".join(dict.fromkeys(keywords(f"{question} {last}"))),
+            # Single words, longest (usually most specific) first.
+            *sorted(question_words, key=len, reverse=True),
+        ]
         tried = {q.strip().lower() for q in previous_queries}
-        if not query or query in tried:
-            # Fall back to the question's keywords plus the last query's keywords.
-            last = previous_queries[-1] if previous_queries else ""
-            query = " ".join(dict.fromkeys(keywords(f"{question} {last}")))
-        return query or question
+        fresh = [c for c in candidates if c and c not in tried]
+        return fresh[0] if fresh else (candidates[0] or question)
 
 
 # --- LLM -----------------------------------------------------------------------------------

@@ -23,7 +23,7 @@ Work is split into weeks. Each item is a small, self-contained change.
 - [x] Hybrid retrieval with reciprocal rank fusion
 - [x] Reranker step
 - [x] Knowledge tool wired into the graph
-- [ ] Grade retrieved documents; rewrite the question and retry when they are not relevant
+- [x] Grade retrieved documents; rewrite the question and retry when they are not relevant
 - [ ] Citations in the answer and in the UI
 - [ ] "I don't know" path when the knowledge base has no answer
 - [ ] Tests for retrieval and the retry loop

@@ -60,10 +60,12 @@ async def _stream_turn(agent: CompiledStateGraph, request: ChatRequest) -> Async
             config,
             stream_mode="messages",
         ):
+            node = metadata.get("langgraph_node")
             # Streaming models send AIMessageChunks; others send one whole AIMessage.
-            if isinstance(chunk, AIMessage) and metadata.get("langgraph_node") == "agent":
+            # Text comes only from the agent; `rewrite` adds retried searches.
+            if isinstance(chunk, AIMessage) and node in ("agent", "rewrite"):
                 text = str(chunk.text)
-                if text:
+                if text and node == "agent":
                     yield _sse("token", {"text": text})
                 calls = (
                     chunk.tool_call_chunks
