@@ -10,7 +10,7 @@ Every help-center search is graded. Weak results trigger a rewritten search, up 
 MAX_QUERY_REWRITES times per turn.
 """
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from uuid import uuid4
 
 from langchain_core.language_models import BaseChatModel
@@ -21,7 +21,12 @@ from langgraph.graph.state import CompiledStateGraph
 from langgraph.prebuilt import ToolNode, tools_condition
 from langgraph.types import Command
 
-from resolve.graph.knowledge import SEARCH_TOOL_NAME, RetrieverProvider, make_search_tool
+from resolve.graph.knowledge import (
+    SEARCH_TOOL_NAME,
+    RetrieverProvider,
+    cited_sources,
+    make_search_tool,
+)
 from resolve.graph.prompts import system_prompt
 from resolve.graph.tools import lookup_order
 from resolve.rag.grading import DocumentGrader, QueryRewriter, default_grading
@@ -30,11 +35,17 @@ from resolve.rag.retriever import get_retriever
 MAX_QUERY_REWRITES = 2
 
 
+def _merge(left: dict | None, right: dict | None) -> dict:
+    return {**(left or {}), **(right or {})}
+
+
 class AgentState(MessagesState):
     # Reset at the start of every turn.
     search_attempts: int
     knowledge: Literal["none", "found", "not_found"]
     sources: list[dict[str, Any]]
+    # Kept for the whole conversation: assistant message id -> sources it cites.
+    citations: Annotated[dict[str, list[dict[str, Any]]], _merge]
 
 
 def _current_turn(messages: list[BaseMessage]) -> list[BaseMessage]:
@@ -102,7 +113,14 @@ def build_graph(
         prompt = system_prompt(state.get("knowledge", "none"))
         messages = [SystemMessage(prompt), *state["messages"]]
         response = await model_with_tools.ainvoke(messages)
-        return {"messages": [response]}
+        update: dict[str, Any] = {"messages": [response]}
+        sources = state.get("sources") or []
+        if sources and not response.tool_calls:
+            response.id = response.id or str(uuid4())
+            cited = cited_sources(str(response.text), sources)
+            if cited:
+                update["citations"] = {response.id: cited}
+        return update
 
     def after_tools(state: AgentState) -> Literal["grade", "agent"]:
         return "grade" if _latest_search(state["messages"]) else "agent"

@@ -106,3 +106,34 @@ def test_chat_streams_retried_searches(make_client):
 
     names = [name for name, _ in parse_events(response.text)]
     assert names == ["tool_call", "tool_result", "tool_call", "tool_result", "token", "done"]
+
+
+def test_answer_citations_are_streamed_and_kept_in_history(make_client):
+    client = make_client(scripted(
+        tool_call("search_help_center", query="refund how long"),
+        AIMessage(content="Refunds appear within 5 to 10 business days [1]."),
+    ))
+
+    response = client.post("/api/chat", json={"thread_id": "thread-006", "message": "Refund time?"})
+
+    events = parse_events(response.text)
+    sources_event = next(data for name, data in events if name == "sources")
+    cited = sources_event["sources"]
+    assert [s["number"] for s in cited] == [1]
+    assert cited[0]["source"] == "billing/refund-policy"
+    assert [name for name, _ in events][-2:] == ["sources", "done"]
+
+    history = client.get("/api/threads/thread-006").json()["messages"]
+    answer = history[-1]
+    assert answer["role"] == "assistant"
+    assert answer["sources"] == cited
+    assert history[0]["sources"] == []
+
+
+def test_answers_without_citations_have_no_sources(make_client):
+    client = make_client(scripted(
+        tool_call("search_help_center", query="refund how long"),
+        AIMessage(content="Refunds take about a week."),
+    ))
+    response = client.post("/api/chat", json={"thread_id": "thread-007", "message": "Refund time?"})
+    assert "sources" not in [name for name, _ in parse_events(response.text)]

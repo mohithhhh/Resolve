@@ -1,5 +1,6 @@
 """The help-center search tool."""
 
+import re
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -24,6 +25,19 @@ def source_from_document(number: int, document: Document) -> dict[str, Any]:
         "source": meta.get("source", ""),
         "content": document.page_content,
     }
+
+
+_CITATION = re.compile(r"\[(\d+)\]")
+
+
+def cited_sources(answer: str, sources: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The sources an answer cites as [n], without their full text."""
+    numbers = {int(n) for n in _CITATION.findall(answer)}
+    return [
+        {key: s[key] for key in ("number", "title", "section", "source")}
+        for s in sources
+        if s["number"] in numbers
+    ]
 
 
 def format_sources(sources: list[dict[str, Any]]) -> str:

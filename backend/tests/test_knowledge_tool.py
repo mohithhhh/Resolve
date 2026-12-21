@@ -38,3 +38,17 @@ def test_agent_can_call_the_search_tool(retriever_provider):
     assert "Reset your password" in tool_message.content
     # The second model call sees the search results.
     assert any(isinstance(m, ToolMessage) for m in model.calls[1])
+
+
+def test_cited_sources_keeps_only_cited_numbers_without_content():
+    from resolve.graph.knowledge import cited_sources
+
+    sources = [
+        {"number": n, "title": f"T{n}", "section": "", "source": f"s/{n}", "content": "x"}
+        for n in (1, 2, 3)
+    ]
+    assert cited_sources("See [3] and [1]. Also [9].", sources) == [
+        {"number": 1, "title": "T1", "section": "", "source": "s/1"},
+        {"number": 3, "title": "T3", "section": "", "source": "s/3"},
+    ]
+    assert cited_sources("No citations here.", sources) == []

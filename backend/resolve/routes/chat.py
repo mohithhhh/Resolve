@@ -7,6 +7,7 @@ Stream events:
     token        {"text": "..."}                     piece of the assistant's reply
     tool_call    {"name": "..."}                     the agent started calling a tool
     tool_result  {"name": "...", "content": "..."}   a tool returned
+    sources      {"sources": [{number, title, section, source}]}  articles the answer cites
     error        {"message": "..."}
     done         {}
 """
@@ -37,10 +38,18 @@ class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
 
 
+class Source(BaseModel):
+    number: int
+    title: str
+    section: str
+    source: str
+
+
 class ChatMessage(BaseModel):
     role: Literal["user", "assistant", "tool"]
     content: str
     name: str | None = None
+    sources: list[Source] = []
 
 
 class ThreadResponse(BaseModel):
@@ -55,11 +64,18 @@ def _sse(event: str, data: dict[str, Any]) -> str:
 async def _stream_turn(agent: CompiledStateGraph, request: ChatRequest) -> AsyncIterator[str]:
     config = run_config(request.thread_id)
     try:
-        async for chunk, metadata in agent.astream(
+        async for mode, payload in agent.astream(
             {"messages": [HumanMessage(request.message)]},
             config,
-            stream_mode="messages",
+            stream_mode=["messages", "updates"],
         ):
+            if mode == "updates":
+                for update in payload.values():
+                    for cited in ((update or {}).get("citations") or {}).values():
+                        yield _sse("sources", {"sources": cited})
+                continue
+
+            chunk, metadata = payload
             node = metadata.get("langgraph_node")
             # Streaming models send AIMessageChunks; others send one whole AIMessage.
             # Text comes only from the agent; `rewrite` adds retried searches.
@@ -94,13 +110,18 @@ async def chat(request: ChatRequest, agent: Agent) -> StreamingResponse:
     )
 
 
-def _to_chat_message(message: BaseMessage) -> ChatMessage | None:
+def _to_chat_message(
+    message: BaseMessage, citations: dict[str, list[dict[str, Any]]]
+) -> ChatMessage | None:
     text = str(message.text)
     if isinstance(message, HumanMessage):
         return ChatMessage(role="user", content=text)
     if isinstance(message, AIMessage):
         # AI messages that only call tools have no text to show.
-        return ChatMessage(role="assistant", content=text) if text else None
+        if not text:
+            return None
+        sources = [Source(**s) for s in citations.get(message.id or "", [])]
+        return ChatMessage(role="assistant", content=text, sources=sources)
     if isinstance(message, ToolMessage):
         return ChatMessage(role="tool", content=text, name=message.name)
     return None
@@ -112,6 +133,9 @@ async def get_thread(
     agent: Agent,
 ) -> ThreadResponse:
     snapshot = await agent.aget_state({"configurable": {"thread_id": thread_id}})
-    messages = snapshot.values.get("messages", []) if snapshot.values else []
-    converted = [m for m in map(_to_chat_message, messages) if m is not None]
+    values = snapshot.values or {}
+    citations = values.get("citations") or {}
+    converted = [
+        m for m in (_to_chat_message(msg, citations) for msg in values.get("messages", [])) if m
+    ]
     return ThreadResponse(thread_id=thread_id, messages=converted)
