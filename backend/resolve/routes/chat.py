@@ -7,6 +7,7 @@ Stream events:
     token        {"text": "..."}                     piece of the assistant's reply
     tool_call    {"name": "..."}                     the agent started calling a tool
     tool_result  {"name": "...", "content": "..."}   a tool returned
+    triage       {"route", "intent", "sentiment", "escalate", "reason"}  supervisor's decision
     route        {"agent": "knowledge" | "account" | "action"}  the agent handling this turn
     sources      {"sources": [{number, title, section, source}]}  articles the answer cites
     error        {"message": "..."}
@@ -74,8 +75,10 @@ async def _stream_turn(agent: CompiledStateGraph, request: ChatRequest) -> Async
             if mode == "updates":
                 for node, update in payload.items():
                     update = update or {}
-                    if node == "supervisor" and update.get("route"):
-                        yield _sse("route", {"agent": update["route"]})
+                    if node == "supervisor" and update.get("triage"):
+                        yield _sse("triage", update["triage"])
+                        if not update.get("escalated"):
+                            yield _sse("route", {"agent": update["route"]})
                     for cited in (update.get("citations") or {}).values():
                         yield _sse("sources", {"sources": cited})
                 continue
@@ -84,9 +87,9 @@ async def _stream_turn(agent: CompiledStateGraph, request: ChatRequest) -> Async
             node = metadata.get("langgraph_node")
             # Streaming models send AIMessageChunks; others send one whole AIMessage.
             # Text comes only from the agents; `rewrite` adds retried searches.
-            if isinstance(chunk, AIMessage) and (node in AGENT_NODES or node == "rewrite"):
+            if isinstance(chunk, AIMessage) and node in (*AGENT_NODES, "rewrite", "handoff"):
                 text = str(chunk.text)
-                if text and node in AGENT_NODES:
+                if text and node != "rewrite":
                     yield _sse("token", {"text": text})
                 calls = (
                     chunk.tool_call_chunks

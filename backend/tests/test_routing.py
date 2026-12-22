@@ -6,11 +6,16 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from fakes import scripted
 from resolve.accounts.repository import InMemoryAccountRepository
 from resolve.graph import build_graph
-from resolve.graph.routing import KeywordRouter, LLMRouter, RouteDecision
+from resolve.graph.prompts import HANDOFF_MESSAGE
+from resolve.graph.routing import KeywordRouter, LLMRouter, Triage
+
+
+def triage(text: str, previous=None) -> Triage:
+    return asyncio.run(KeywordRouter().triage([HumanMessage(text)], previous))
 
 
 def route(text: str, previous=None) -> str:
-    return asyncio.run(KeywordRouter().route([HumanMessage(text)], previous))
+    return triage(text, previous).route
 
 
 @pytest.mark.parametrize(
@@ -54,15 +59,39 @@ def llm_router(result) -> LLMRouter:
     return router
 
 
+@pytest.mark.parametrize(
+    ("text", "intent", "sentiment", "escalate"),
+    [
+        ("How do I invite a teammate?", "how_to", "neutral", False),
+        ("How much does the Team plan cost?", "pricing", "neutral", False),
+        ("What's the status of NW-1001?", "order_status", "neutral", False),
+        ("I want a refund for NW-1001, you charged me twice", "refund_request", "negative", False),
+        ("Thanks, that was great", "how_to", "positive", False),
+        ("This is ridiculous, let me talk to a real person!!", "human_request", "frustrated", True),
+        ("I think my account was hacked", "human_request", "neutral", True),
+        ("I'll file a chargeback with my bank", "human_request", "neutral", True),
+    ],
+)
+def test_keyword_triage(text, intent, sentiment, escalate):
+    result = triage(text)
+    assert (result.intent, result.sentiment, result.escalate) == (intent, sentiment, escalate)
+
+
 def test_llm_router_uses_the_structured_decision():
-    decision = RouteDecision(route="action", reason="Confirms the refund offered earlier.")
+    decision = Triage(route="action", intent="refund_request", sentiment="neutral",
+                      escalate=False, reason="Confirms the refund offered earlier.")
     messages = [HumanMessage("Refund NW-1001?"), AIMessage("Shall I request it?"), HumanMessage("ok")]
-    assert asyncio.run(llm_router(decision).route(messages, None)) == "action"
+    assert asyncio.run(llm_router(decision).triage(messages, None)) == decision
 
 
 def test_llm_router_falls_back_to_keywords():
     messages = [HumanMessage("What's the status of NW-1001?")]
-    assert asyncio.run(llm_router(RuntimeError("down")).route(messages, None)) == "account"
+    assert asyncio.run(llm_router(RuntimeError("down")).triage(messages, None)).route == "account"
+
+
+def test_triage_schema_is_strict_json():
+    schema = Triage.model_json_schema()
+    assert set(schema["required"]) == {"route", "intent", "sentiment", "escalate", "reason"}
 
 
 def run_graph(question: str, *replies: AIMessage, retriever_provider):
@@ -125,3 +154,13 @@ def test_action_agent_can_request_a_refund(retriever_provider):
     )
     assert state["route"] == "action"
     assert "was approved" in next(m.content for m in state["messages"] if isinstance(m, ToolMessage))
+
+
+def test_escalation_hands_off_without_calling_an_agent(retriever_provider):
+    state = run_graph(
+        "My account was hacked, I need a human now",
+        retriever_provider=retriever_provider,
+    )
+    assert state["escalated"] is True
+    assert state["triage"]["intent"] == "human_request"
+    assert state["messages"][-1].content == HANDOFF_MESSAGE

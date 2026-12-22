@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { fetchThread, streamChat } from './api'
 import { currentThreadId, startNewThread } from './thread'
-import type { ChatMessage } from './types'
+import type { ChatMessage, Triage } from './types'
 
 const TOOL_LABELS: Record<string, string> = {
   lookup_customer: 'Looking up your account',
@@ -21,6 +21,7 @@ export function useChat() {
   const [streaming, setStreaming] = useState(false)
   const [activity, setActivity] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [triage, setTriage] = useState<Triage | null>(null)
   const abortRef = useRef<AbortController | null>(null)
 
   useEffect(() => {
@@ -63,6 +64,8 @@ export function useChat() {
           if (event === 'token') {
             setActivity(null)
             appendToAssistant(data.text)
+          } else if (event === 'triage') {
+            setTriage(data)
           } else if (event === 'tool_call') {
             setActivity(toolLabel(data.name))
           } else if (event === 'tool_result') {
@@ -95,8 +98,9 @@ export function useChat() {
     abortRef.current?.abort()
     setMessages([])
     setError(null)
+    setTriage(null)
     setThreadId(startNewThread())
   }, [])
 
-  return { threadId, messages, streaming, activity, error, send, newConversation }
+  return { threadId, messages, streaming, activity, error, triage, send, newConversation }
 }

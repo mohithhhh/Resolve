@@ -1,6 +1,7 @@
-"""The Resolve agent graph.
+r"""The Resolve agent graph.
 
     START -> start_turn -> supervisor --> knowledge_agent / account_agent / action_agent
+                                     \--> handoff (escalated to a human) --> END
 
     <name>_agent --(tool calls?)--> <name>_tools --> <name>_agent ... --> END
                                          |
@@ -31,7 +32,7 @@ from resolve.graph.knowledge import (
     cited_sources,
     make_search_tool,
 )
-from resolve.graph.prompts import system_prompt
+from resolve.graph.prompts import HANDOFF_MESSAGE, system_prompt
 from resolve.graph.routing import ROUTES, Route, Router, default_router
 from resolve.graph.account_tools import (
     ACTION_TOOL_NAMES,
@@ -58,6 +59,9 @@ class AgentState(MessagesState):
     sources: list[dict[str, Any]]
     # The agent handling the current turn; kept so follow-ups can stay with it.
     route: Route
+    # The supervisor's triage of the latest message (intent, sentiment, escalation).
+    triage: dict[str, Any]
+    escalated: bool
     # Kept for the whole conversation: assistant message id -> sources it cites.
     citations: Annotated[dict[str, list[dict[str, Any]]], _merge]
 
@@ -135,8 +139,14 @@ def build_graph(
         return {"search_attempts": 0, "knowledge": "none", "sources": []}
 
     async def supervisor(state: AgentState) -> Command:
-        route = await router.route(state["messages"], state.get("route"))
-        return Command(goto=f"{route}_agent", update={"route": route})
+        triage = await router.triage(state["messages"], state.get("route"))
+        update: dict[str, Any] = {"route": triage.route, "triage": triage.model_dump()}
+        if triage.escalate:
+            return Command(goto="handoff", update={**update, "escalated": True})
+        return Command(goto=f"{triage.route}_agent", update=update)
+
+    async def handoff(state: AgentState) -> dict:
+        return {"messages": [AIMessage(content=HANDOFF_MESSAGE)]}
 
     def make_agent(route: Route):
         model_with_tools = model.bind_tools(agent_tools[route])
@@ -191,7 +201,9 @@ def build_graph(
 
     builder = StateGraph(AgentState)
     builder.add_node("start_turn", start_turn)
-    builder.add_node("supervisor", supervisor, destinations=tuple(AGENT_NODES))
+    builder.add_node("supervisor", supervisor, destinations=(*AGENT_NODES, "handoff"))
+    builder.add_node("handoff", handoff)
+    builder.add_edge("handoff", END)
     for route in ROUTES:
         builder.add_node(f"{route}_agent", make_agent(route))
         builder.add_node(f"{route}_tools", ToolNode(agent_tools[route]))

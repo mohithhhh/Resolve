@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { Composer } from './components/Composer'
 import { MessageBubble } from './components/MessageBubble'
+import { TriageBanner } from './components/TriageBanner'
 import { useChat } from './lib/useChat'
 
 const SUGGESTIONS = [
@@ -10,7 +11,7 @@ const SUGGESTIONS = [
 ]
 
 export default function App() {
-  const { messages, streaming, activity, error, send, newConversation } = useChat()
+  const { messages, streaming, activity, error, triage, send, newConversation } = useChat()
   const bottomRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -52,6 +53,7 @@ export default function App() {
         {messages.map((m) => (
           <MessageBubble key={m.id} message={m} />
         ))}
+        {triage && <TriageBanner triage={triage} />}
         {streaming && (
           <p className="text-xs text-slate-400" aria-live="polite">
             {activity ?? 'Typing…'}

@@ -47,3 +47,9 @@ def system_prompt(route: str = "knowledge", knowledge: str = "none") -> str:
 
 
 SYSTEM_PROMPT = system_prompt()
+
+HANDOFF_MESSAGE = (
+    "I've passed this conversation to our support team, and a person will follow up by email "
+    "within one business day. If your account may be compromised, reset your password now and "
+    "sign out of all other sessions from Profile → Security."
+)

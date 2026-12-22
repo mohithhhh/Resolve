@@ -34,7 +34,7 @@ Work is split into weeks. Each item is a small, self-contained change.
 - [x] SQL tools for orders, subscriptions and refunds
 - [x] MCP server exposing the account tools; load them with `langchain-mcp-adapters`
 - [x] Supervisor graph routing to knowledge, account and action agents
-- [ ] Structured output for intent, sentiment and escalation
+- [x] Structured output for intent, sentiment and escalation
 - [ ] Refunds over $50 pause the graph with `interrupt()`
 - [ ] Approval API: list pending, approve, reject, resume
 - [ ] Admin approval queue in the UI
