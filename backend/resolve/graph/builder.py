@@ -15,6 +15,7 @@ from uuid import uuid4
 
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.tools import BaseTool
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import START, MessagesState, StateGraph
 from langgraph.graph.state import CompiledStateGraph
@@ -97,6 +98,7 @@ def build_graph(
     *,
     retriever_provider: RetrieverProvider = get_retriever,
     account_repository_provider: RepositoryProvider = get_account_repository,
+    account_tools: list[BaseTool] | None = None,
     grader: DocumentGrader | None = None,
     rewriter: QueryRewriter | None = None,
 ) -> CompiledStateGraph:
@@ -105,7 +107,9 @@ def build_graph(
         grader = grader or default_grader
         rewriter = rewriter or default_rewriter
 
-    tools = [*make_account_tools(account_repository_provider), make_search_tool(retriever_provider)]
+    if account_tools is None:
+        account_tools = make_account_tools(account_repository_provider)
+    tools = [*account_tools, make_search_tool(retriever_provider)]
     model_with_tools = model.bind_tools(tools)
 
     async def start_turn(state: AgentState) -> dict:

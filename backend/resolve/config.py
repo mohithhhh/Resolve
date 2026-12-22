@@ -22,6 +22,11 @@ class Settings(BaseSettings):
     cohere_api_key: str | None = None
     rerank_model: str = "rerank-v3.5"
 
+    # Account tools: call them directly, or load them from the MCP server.
+    account_tools: Literal["direct", "mcp"] = "direct"
+    # Streamable-HTTP URL of the MCP server. Empty = start it over stdio.
+    account_tools_mcp_url: str | None = None
+
     # How retrieved documents are graded and weak queries rewritten.
     rag_grading: Literal["llm", "lexical"] = "llm"
 

@@ -69,6 +69,20 @@ PYTHONPATH=backend python -m resolve.accounts.seed
 Without `DATABASE_URL`, conversations, the knowledge base and the demo accounts are kept in memory. Without Langfuse or LangSmith keys,
 tracing is simply off.
 
+## MCP server
+
+The account tools (`lookup_customer`, `list_orders`, `get_order`, `request_refund`) are also
+served over the Model Context Protocol:
+
+```bash
+PYTHONPATH=backend python -m resolve.mcp_server          # stdio
+PYTHONPATH=backend python -m resolve.mcp_server --http   # streamable HTTP on :8765/mcp
+```
+
+Set `ACCOUNT_TOOLS=mcp` to make the agent load its account tools from this server with
+`langchain-mcp-adapters` (set `ACCOUNT_TOOLS_MCP_URL` for HTTP, or leave it empty for stdio).
+The HTTP server has no authentication, so keep it on a private network.
+
 ## LangGraph Studio
 
 ```bash

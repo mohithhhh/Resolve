@@ -38,3 +38,30 @@ def make_account_tools(provider: RepositoryProvider = get_account_repository) ->
         return await service.request_refund(await provider(), email, order_id, reason)
 
     return [lookup_customer, list_orders, get_order, request_refund]
+
+
+async def load_mcp_account_tools(url: str | None = None) -> list[BaseTool]:
+    """Load the account tools from the MCP server with `langchain-mcp-adapters`.
+
+    With `url`, connects over streamable HTTP. Otherwise starts the server as a
+    subprocess over stdio, passing this process's environment (for DATABASE_URL).
+    """
+    import os
+    import sys
+    from pathlib import Path
+
+    from langchain_mcp_adapters.client import MultiServerMCPClient
+
+    if url:
+        connection = {"transport": "streamable_http", "url": url}
+    else:
+        backend_dir = str(Path(__file__).resolve().parents[2])
+        env = {**os.environ, "PYTHONPATH": backend_dir}
+        connection = {
+            "transport": "stdio",
+            "command": sys.executable,
+            "args": ["-m", "resolve.mcp_server"],
+            "env": env,
+        }
+    client = MultiServerMCPClient({"accounts": connection})
+    return await client.get_tools()
