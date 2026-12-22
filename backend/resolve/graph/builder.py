@@ -1,13 +1,16 @@
 """The Resolve agent graph.
 
-    START -> start_turn -> agent --(tool calls?)--> tools --> agent ... --> END
-                                                      |
-                                    help-center search? --> grade --(relevant)--> agent
-                                                              |
-                                                     (weak results) --> rewrite --> tools
+    START -> start_turn -> supervisor --> knowledge_agent / account_agent / action_agent
 
-Every help-center search is graded. Weak results trigger a rewritten search, up to
-MAX_QUERY_REWRITES times per turn.
+    <name>_agent --(tool calls?)--> <name>_tools --> <name>_agent ... --> END
+                                         |
+                       help-center search? --> grade --(relevant)--> <name>_agent
+                                                 |
+                                        (weak results) --> rewrite --> <name>_tools
+
+The supervisor picks one agent per turn. Each agent has its own prompt and tools, and its
+own tool node, so it can only run the tools it was given. Every help-center search is
+graded; weak results trigger a rewritten search, up to MAX_QUERY_REWRITES times per turn.
 """
 
 from typing import Annotated, Any, Literal
@@ -17,7 +20,7 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.tools import BaseTool
 from langgraph.checkpoint.base import BaseCheckpointSaver
-from langgraph.graph import START, MessagesState, StateGraph
+from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.prebuilt import ToolNode, tools_condition
 from langgraph.types import Command
@@ -29,12 +32,19 @@ from resolve.graph.knowledge import (
     make_search_tool,
 )
 from resolve.graph.prompts import system_prompt
-from resolve.graph.account_tools import RepositoryProvider, make_account_tools
+from resolve.graph.routing import ROUTES, Route, Router, default_router
+from resolve.graph.account_tools import (
+    ACTION_TOOL_NAMES,
+    READ_TOOL_NAMES,
+    RepositoryProvider,
+    make_account_tools,
+)
 from resolve.rag.grading import DocumentGrader, QueryRewriter, default_grading
 from resolve.accounts.repository import get_account_repository
 from resolve.rag.retriever import get_retriever
 
 MAX_QUERY_REWRITES = 2
+AGENT_NODES = tuple(f"{r}_agent" for r in ROUTES)
 
 
 def _merge(left: dict | None, right: dict | None) -> dict:
@@ -46,6 +56,8 @@ class AgentState(MessagesState):
     search_attempts: int
     knowledge: Literal["none", "found", "not_found"]
     sources: list[dict[str, Any]]
+    # The agent handling the current turn; kept so follow-ups can stay with it.
+    route: Route
     # Kept for the whole conversation: assistant message id -> sources it cites.
     citations: Annotated[dict[str, list[dict[str, Any]]], _merge]
 
@@ -99,9 +111,11 @@ def build_graph(
     retriever_provider: RetrieverProvider = get_retriever,
     account_repository_provider: RepositoryProvider = get_account_repository,
     account_tools: list[BaseTool] | None = None,
+    router: Router | None = None,
     grader: DocumentGrader | None = None,
     rewriter: QueryRewriter | None = None,
 ) -> CompiledStateGraph:
+    router = router or default_router(model)
     if grader is None or rewriter is None:
         default_grader, default_rewriter = default_grading(model)
         grader = grader or default_grader
@@ -109,62 +123,91 @@ def build_graph(
 
     if account_tools is None:
         account_tools = make_account_tools(account_repository_provider)
-    tools = [*account_tools, make_search_tool(retriever_provider)]
-    model_with_tools = model.bind_tools(tools)
+    by_name = {t.name: t for t in account_tools}
+    search = make_search_tool(retriever_provider)
+    agent_tools: dict[Route, list[BaseTool]] = {
+        "knowledge": [search],
+        "account": [*(by_name[n] for n in READ_TOOL_NAMES), search],
+        "action": [*(by_name[n] for n in READ_TOOL_NAMES + ACTION_TOOL_NAMES), search],
+    }
 
     async def start_turn(state: AgentState) -> dict:
         return {"search_attempts": 0, "knowledge": "none", "sources": []}
 
-    async def agent(state: AgentState) -> dict:
-        prompt = system_prompt(state.get("knowledge", "none"))
-        messages = [SystemMessage(prompt), *state["messages"]]
-        response = await model_with_tools.ainvoke(messages)
-        update: dict[str, Any] = {"messages": [response]}
-        sources = state.get("sources") or []
-        if sources and not response.tool_calls:
-            response.id = response.id or str(uuid4())
-            cited = cited_sources(str(response.text), sources)
-            if cited:
-                update["citations"] = {response.id: cited}
-        return update
+    async def supervisor(state: AgentState) -> Command:
+        route = await router.route(state["messages"], state.get("route"))
+        return Command(goto=f"{route}_agent", update={"route": route})
 
-    def after_tools(state: AgentState) -> Literal["grade", "agent"]:
-        return "grade" if _latest_search(state["messages"]) else "agent"
+    def make_agent(route: Route):
+        model_with_tools = model.bind_tools(agent_tools[route])
 
-    async def grade(state: AgentState) -> Command[Literal["agent", "rewrite"]]:
+        async def agent(state: AgentState) -> dict:
+            prompt = system_prompt(route, state.get("knowledge", "none"))
+            messages = [SystemMessage(prompt), *state["messages"]]
+            response = await model_with_tools.ainvoke(messages)
+            update: dict[str, Any] = {"messages": [response]}
+            sources = state.get("sources") or []
+            if sources and not response.tool_calls:
+                response.id = response.id or str(uuid4())
+                cited = cited_sources(str(response.text), sources)
+                if cited:
+                    update["citations"] = {response.id: cited}
+            return update
+
+        return agent
+
+    def make_after_tools(route: Route):
+        def after_tools(state: AgentState) -> str:
+            return "grade" if _latest_search(state["messages"]) else f"{route}_agent"
+
+        return after_tools
+
+    async def grade(state: AgentState) -> Command:
+        agent = f"{state['route']}_agent"
         tool_message, query = _latest_search(state["messages"])
         sources = tool_message.artifact or []
         attempts = state.get("search_attempts", 0) + 1
         relevant = await grader.grade(_latest_question(state["messages"]), query, sources)
         if relevant:
             return Command(
-                goto="agent",
+                goto=agent,
                 update={"search_attempts": attempts, "knowledge": "found", "sources": sources},
             )
         if attempts <= MAX_QUERY_REWRITES:
             return Command(goto="rewrite", update={"search_attempts": attempts})
         return Command(
-            goto="agent",
+            goto=agent,
             update={"search_attempts": attempts, "knowledge": "not_found", "sources": []},
         )
 
-    async def rewrite(state: AgentState) -> dict:
+    async def rewrite(state: AgentState) -> Command:
         messages = state["messages"]
         query = await rewriter.rewrite(_latest_question(messages), _search_queries(messages))
         call = {"name": SEARCH_TOOL_NAME, "args": {"query": query}, "id": f"rewrite-{uuid4().hex}"}
-        return {"messages": [AIMessage(content="", tool_calls=[call])]}
+        return Command(
+            goto=f"{state['route']}_tools",
+            update={"messages": [AIMessage(content="", tool_calls=[call])]},
+        )
 
     builder = StateGraph(AgentState)
     builder.add_node("start_turn", start_turn)
-    builder.add_node("agent", agent)
-    builder.add_node("tools", ToolNode(tools))
-    builder.add_node("grade", grade)
-    builder.add_node("rewrite", rewrite)
+    builder.add_node("supervisor", supervisor, destinations=tuple(AGENT_NODES))
+    for route in ROUTES:
+        builder.add_node(f"{route}_agent", make_agent(route))
+        builder.add_node(f"{route}_tools", ToolNode(agent_tools[route]))
+        builder.add_conditional_edges(
+            f"{route}_agent",
+            tools_condition,
+            {"tools": f"{route}_tools", END: END},
+        )
+        builder.add_conditional_edges(
+            f"{route}_tools", make_after_tools(route), ["grade", f"{route}_agent"]
+        )
+    builder.add_node("grade", grade, destinations=(*AGENT_NODES, "rewrite"))
+    builder.add_node("rewrite", rewrite, destinations=tuple(f"{r}_tools" for r in ROUTES))
 
     builder.add_edge(START, "start_turn")
-    builder.add_edge("start_turn", "agent")
-    builder.add_conditional_edges("agent", tools_condition)
-    builder.add_conditional_edges("tools", after_tools)
-    builder.add_edge("rewrite", "tools")
+    builder.add_edge("start_turn", "supervisor")
 
     return builder.compile(checkpointer=checkpointer)
+

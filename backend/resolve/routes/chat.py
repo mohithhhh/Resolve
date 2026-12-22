@@ -7,6 +7,7 @@ Stream events:
     token        {"text": "..."}                     piece of the assistant's reply
     tool_call    {"name": "..."}                     the agent started calling a tool
     tool_result  {"name": "...", "content": "..."}   a tool returned
+    route        {"agent": "knowledge" | "account" | "action"}  the agent handling this turn
     sources      {"sources": [{number, title, section, source}]}  articles the answer cites
     error        {"message": "..."}
     done         {}
@@ -24,6 +25,7 @@ from langgraph.graph.state import CompiledStateGraph
 from pydantic import BaseModel, Field
 
 from resolve.agent import get_agent
+from resolve.graph.builder import AGENT_NODES
 from resolve.observability import flush_traces, run_config
 
 logger = logging.getLogger(__name__)
@@ -70,18 +72,21 @@ async def _stream_turn(agent: CompiledStateGraph, request: ChatRequest) -> Async
             stream_mode=["messages", "updates"],
         ):
             if mode == "updates":
-                for update in payload.values():
-                    for cited in ((update or {}).get("citations") or {}).values():
+                for node, update in payload.items():
+                    update = update or {}
+                    if node == "supervisor" and update.get("route"):
+                        yield _sse("route", {"agent": update["route"]})
+                    for cited in (update.get("citations") or {}).values():
                         yield _sse("sources", {"sources": cited})
                 continue
 
             chunk, metadata = payload
             node = metadata.get("langgraph_node")
             # Streaming models send AIMessageChunks; others send one whole AIMessage.
-            # Text comes only from the agent; `rewrite` adds retried searches.
-            if isinstance(chunk, AIMessage) and node in ("agent", "rewrite"):
+            # Text comes only from the agents; `rewrite` adds retried searches.
+            if isinstance(chunk, AIMessage) and (node in AGENT_NODES or node == "rewrite"):
                 text = str(chunk.text)
-                if text and node == "agent":
+                if text and node in AGENT_NODES:
                     yield _sse("token", {"text": text})
                 calls = (
                     chunk.tool_call_chunks

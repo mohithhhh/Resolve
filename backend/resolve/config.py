@@ -27,6 +27,9 @@ class Settings(BaseSettings):
     # Streamable-HTTP URL of the MCP server. Empty = start it over stdio.
     account_tools_mcp_url: str | None = None
 
+    # How the supervisor routes each turn: with the chat model (llm) or keyword rules.
+    triage: Literal["llm", "keyword"] = "llm"
+
     # How retrieved documents are graded and weak queries rewritten.
     rag_grading: Literal["llm", "lexical"] = "llm"
 

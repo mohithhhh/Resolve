@@ -33,7 +33,7 @@ Work is split into weeks. Each item is a small, self-contained change.
 - [x] Seed data: customers, orders, subscriptions (SQL schema + seed script)
 - [x] SQL tools for orders, subscriptions and refunds
 - [x] MCP server exposing the account tools; load them with `langchain-mcp-adapters`
-- [ ] Supervisor graph routing to knowledge, account and action agents
+- [x] Supervisor graph routing to knowledge, account and action agents
 - [ ] Structured output for intent, sentiment and escalation
 - [ ] Refunds over $50 pause the graph with `interrupt()`
 - [ ] Approval API: list pending, approve, reject, resume

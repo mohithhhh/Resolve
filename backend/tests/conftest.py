@@ -38,6 +38,7 @@ def _offline_settings(monkeypatch: pytest.MonkeyPatch):
     for name in ("LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY", "LANGSMITH_TRACING"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("RAG_GRADING", "lexical")
+    monkeypatch.setenv("TRIAGE", "keyword")
     get_settings.cache_clear()
     yield
     get_settings.cache_clear()

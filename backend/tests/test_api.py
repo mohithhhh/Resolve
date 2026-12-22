@@ -37,10 +37,11 @@ def test_chat_streams_tool_call_result_and_answer(make_client):
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/event-stream")
     events = parse_events(response.text)
-    assert [name for name, _ in events] == ["tool_call", "tool_result", "token", "done"]
-    assert events[0][1] == {"name": "get_order"}
-    assert "NW-1001: Team (yearly), $480.00, paid" in events[1][1]["content"]
-    assert events[2][1] == {"text": "It is paid."}
+    assert [name for name, _ in events] == ["route", "tool_call", "tool_result", "token", "done"]
+    assert events[0][1] == {"agent": "account"}
+    assert events[1][1] == {"name": "get_order"}
+    assert "NW-1001: Team (yearly), $480.00, paid" in events[2][1]["content"]
+    assert events[3][1] == {"text": "It is paid."}
 
 
 def test_conversation_is_remembered_across_turns(make_client):
@@ -108,7 +109,9 @@ def test_chat_streams_retried_searches(make_client):
     })
 
     names = [name for name, _ in parse_events(response.text)]
-    assert names == ["tool_call", "tool_result", "tool_call", "tool_result", "token", "done"]
+    assert names == [
+        "route", "tool_call", "tool_result", "tool_call", "tool_result", "token", "done",
+    ]
 
 
 def test_answer_citations_are_streamed_and_kept_in_history(make_client):
