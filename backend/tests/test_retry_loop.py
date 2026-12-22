@@ -77,7 +77,7 @@ def test_turn_state_resets_between_turns(retriever_provider):
 def test_order_lookups_are_not_graded(retriever_provider):
     model = scripted(
         AIMessage(content="", tool_calls=[
-            {"name": "lookup_order", "args": {"order_id": "NW-1001"}, "id": "c1"},
+            {"name": "lookup_customer", "args": {"email": "ava@acme.test"}, "id": "c1"},
         ]),
         AIMessage(content="It is paid."),
     )

@@ -28,8 +28,9 @@ from resolve.graph.knowledge import (
     make_search_tool,
 )
 from resolve.graph.prompts import system_prompt
-from resolve.graph.tools import lookup_order
+from resolve.graph.account_tools import RepositoryProvider, make_account_tools
 from resolve.rag.grading import DocumentGrader, QueryRewriter, default_grading
+from resolve.accounts.repository import get_account_repository
 from resolve.rag.retriever import get_retriever
 
 MAX_QUERY_REWRITES = 2
@@ -95,6 +96,7 @@ def build_graph(
     checkpointer: BaseCheckpointSaver | None = None,
     *,
     retriever_provider: RetrieverProvider = get_retriever,
+    account_repository_provider: RepositoryProvider = get_account_repository,
     grader: DocumentGrader | None = None,
     rewriter: QueryRewriter | None = None,
 ) -> CompiledStateGraph:
@@ -103,7 +105,7 @@ def build_graph(
         grader = grader or default_grader
         rewriter = rewriter or default_rewriter
 
-    tools = [lookup_order, make_search_tool(retriever_provider)]
+    tools = [*make_account_tools(account_repository_provider), make_search_tool(retriever_provider)]
     model_with_tools = model.bind_tools(tools)
 
     async def start_turn(state: AgentState) -> dict:

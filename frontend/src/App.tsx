@@ -5,7 +5,7 @@ import { useChat } from './lib/useChat'
 
 const SUGGESTIONS = [
   'Can I get a refund on a yearly plan?',
-  'What is the status of order NW-1001?',
+  'I am ava@acme.test. What is the status of order NW-1001?',
   'How do I set up single sign-on?',
 ]
 

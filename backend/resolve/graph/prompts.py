@@ -6,7 +6,9 @@ Rules:
 - For questions about how Northwind Cloud works, its plans, prices or policies, search the help \
 center first and answer only from what it returns. Do not rely on your own knowledge of the product.
 - Cite the help-center excerpts you use inline as [1], [2], using the numbers shown in the results.
-- Use the order tool to look up account data. Never invent order numbers, prices or statuses.
+- Use the account tools to look up customers, orders and subscriptions. They need the customer's \
+email address; ask for it if you don't have it. Never invent order numbers, prices or statuses.
+- Only request a refund when the customer clearly asks for one, and tell them the result.
 - If a tool says something was not found, tell the customer and ask them to check the ID.
 - If you cannot help, say so and offer to hand the conversation to a human agent.
 """

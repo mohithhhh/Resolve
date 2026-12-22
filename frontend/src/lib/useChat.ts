@@ -4,7 +4,10 @@ import { currentThreadId, startNewThread } from './thread'
 import type { ChatMessage } from './types'
 
 const TOOL_LABELS: Record<string, string> = {
-  lookup_order: 'Looking up your order',
+  lookup_customer: 'Looking up your account',
+  list_orders: 'Checking your orders',
+  get_order: 'Looking up your order',
+  request_refund: 'Requesting a refund',
   search_help_center: 'Searching the help center',
 }
 

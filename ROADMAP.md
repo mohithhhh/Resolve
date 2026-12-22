@@ -31,7 +31,7 @@ Work is split into weeks. Each item is a small, self-contained change.
 ## Week 3: Multiple agents and approvals
 
 - [x] Seed data: customers, orders, subscriptions (SQL schema + seed script)
-- [ ] SQL tools for orders, subscriptions and refunds
+- [x] SQL tools for orders, subscriptions and refunds
 - [ ] MCP server exposing the account tools; load them with `langchain-mcp-adapters`
 - [ ] Supervisor graph routing to knowledge, account and action agents
 - [ ] Structured output for intent, sentiment and escalation

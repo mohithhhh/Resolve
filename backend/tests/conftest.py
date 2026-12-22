@@ -4,6 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 from langgraph.checkpoint.memory import InMemorySaver
 
+from resolve.accounts.repository import InMemoryAccountRepository
 from resolve.agent import get_agent
 from resolve.config import get_settings
 from resolve.graph import build_graph
@@ -46,9 +47,17 @@ def _offline_settings(monkeypatch: pytest.MonkeyPatch):
 def make_client(retriever_provider):
     """Return a factory that builds a TestClient backed by the given chat model."""
 
-    def _make(model) -> TestClient:
+    def _make(model, repository=None) -> TestClient:
+        repository = repository or InMemoryAccountRepository()
+
+        async def provide_repository():
+            return repository
+
         graph = build_graph(
-            model, checkpointer=InMemorySaver(), retriever_provider=retriever_provider
+            model,
+            checkpointer=InMemorySaver(),
+            retriever_provider=retriever_provider,
+            account_repository_provider=provide_repository,
         )
         app.dependency_overrides[get_agent] = lambda: graph
         return TestClient(app)

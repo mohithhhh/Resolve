@@ -26,7 +26,10 @@ def test_health(make_client):
 
 def test_chat_streams_tool_call_result_and_answer(make_client):
     client = make_client(
-        scripted(tool_call("lookup_order", order_id="NW-1001"), AIMessage(content="It is paid."))
+        scripted(
+            tool_call("get_order", email="ava@acme.test", order_id="NW-1001"),
+            AIMessage(content="It is paid."),
+        )
     )
 
     response = client.post("/api/chat", json={"thread_id": "thread-001", "message": "NW-1001?"})
@@ -35,8 +38,8 @@ def test_chat_streams_tool_call_result_and_answer(make_client):
     assert response.headers["content-type"].startswith("text/event-stream")
     events = parse_events(response.text)
     assert [name for name, _ in events] == ["tool_call", "tool_result", "token", "done"]
-    assert events[0][1] == {"name": "lookup_order"}
-    assert "status paid" in events[1][1]["content"]
+    assert events[0][1] == {"name": "get_order"}
+    assert "NW-1001: Team (yearly), $480.00, paid" in events[1][1]["content"]
     assert events[2][1] == {"text": "It is paid."}
 
 
