@@ -60,7 +60,13 @@ To load the help-center articles into Postgres (needs the `vector` extension, wh
 PYTHONPATH=backend python -m resolve.rag.ingest          # add --reset after changing EMBEDDINGS_MODEL
 ```
 
-Without `DATABASE_URL`, conversations and the knowledge base are kept in memory. Without Langfuse or LangSmith keys,
+To create the account tables and load the demo customers (safe to re-run; it resets them):
+
+```bash
+PYTHONPATH=backend python -m resolve.accounts.seed
+```
+
+Without `DATABASE_URL`, conversations, the knowledge base and the demo accounts are kept in memory. Without Langfuse or LangSmith keys,
 tracing is simply off.
 
 ## LangGraph Studio
