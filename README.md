@@ -17,6 +17,28 @@ approve before they go through. An admin console shows traces, eval scores and c
 | Observability | Langfuse (production traces, cost, prompts, feedback), LangSmith (Studio, offline evals) |
 | Hosting | Vercel |
 
+## How it works
+
+```
+START -> supervisor --(triage)--> knowledge_agent | account_agent | action_agent
+                  \--> handoff to a person (escalation)
+```
+
+1. **Triage.** A supervisor reads the conversation and returns a structured `Triage`
+   (route, intent, sentiment, escalate). Requests for a person, security incidents, legal
+   threats and chargebacks go straight to a handoff.
+2. **Specialist agents.** Each agent has its own prompt and its own tools:
+   - *knowledge*: help-center search only
+   - *account*: read-only account tools (`lookup_customer`, `list_orders`, `get_order`) plus search
+   - *action*: the account tools plus `request_refund`
+3. **Corrective RAG.** Every help-center search is graded. Weak results are rewritten and
+   retried, and if nothing relevant turns up the agent says it doesn't know. Answers cite their
+   sources as [1], [2].
+4. **Accounts.** Customers, subscriptions, orders and refunds live in Postgres. Lookups are
+   scoped to the customer's email, and the refund policy (14 days for yearly plans, never for
+   monthly, always for duplicate charges) is enforced in code, not left to the model. The same
+   tools are also served over MCP.
+
 ### Why both Langfuse and LangSmith?
 
 - **LangSmith** is used while building: LangGraph Studio for stepping through the graph, and
