@@ -105,6 +105,9 @@ curl -X POST -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: applicati
   localhost:8000/api/approvals/R-1A2B3C4D/approve      # or /reject
 ```
 
+The same queue is in the UI at `/#/admin` ("Approvals" in the chat header). The customer's
+chat shows the refund as waiting, then updates on its own once someone decides.
+
 Set `ADMIN_TOKEN` in any shared deployment. Without it the admin API is open.
 
 ## MCP server

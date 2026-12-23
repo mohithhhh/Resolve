@@ -37,7 +37,7 @@ Work is split into weeks. Each item is a small, self-contained change.
 - [x] Structured output for intent, sentiment and escalation
 - [x] Refunds over $50 pause the graph with `interrupt()`
 - [x] Approval API: list pending, approve, reject, resume
-- [ ] Admin approval queue in the UI
+- [x] Admin approval queue in the UI
 - [ ] Long-term customer memory with the LangGraph store
 - [ ] Tests for routing and the approval flow
 

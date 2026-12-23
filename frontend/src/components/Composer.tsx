@@ -2,10 +2,12 @@ import { useState, type FormEvent, type KeyboardEvent } from 'react'
 
 interface Props {
   disabled: boolean
+  /** When set, typing is turned off and this explains why. */
+  lockedMessage?: string | null
   onSend: (text: string) => void
 }
 
-export function Composer({ disabled, onSend }: Props) {
+export function Composer({ disabled, lockedMessage, onSend }: Props) {
   const [text, setText] = useState('')
 
   const submit = (event?: FormEvent) => {
@@ -27,9 +29,10 @@ export function Composer({ disabled, onSend }: Props) {
         onKeyDown={onKeyDown}
         rows={1}
         maxLength={4000}
-        placeholder="Ask about your account, an order, or how something works…"
+        disabled={Boolean(lockedMessage)}
+        placeholder={lockedMessage ?? 'Ask about your account, an order, or how something works…'}
         aria-label="Message"
-        className="max-h-40 flex-1 resize-none rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500"
+        className="max-h-40 flex-1 resize-none rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500 disabled:bg-slate-50"
       />
       <button
         type="submit"
