@@ -164,3 +164,63 @@ def test_escalation_hands_off_without_calling_an_agent(retriever_provider):
     assert state["escalated"] is True
     assert state["triage"]["intent"] == "human_request"
     assert state["messages"][-1].content == HANDOFF_MESSAGE
+
+
+# A wider labelled set for the keyword router (used in tests and keyless runs).
+LABELLED = [
+    ("How do I set up SSO with Okta?", "knowledge"),
+    ("What's included in the Business plan?", "knowledge"),
+    ("Do you offer a discount for nonprofits?", "knowledge"),
+    ("How long do refunds take to arrive?", "knowledge"),
+    ("Can I export my projects to CSV?", "knowledge"),
+    ("How many users can the Pro plan have?", "knowledge"),
+    ("Is there a mobile app?", "knowledge"),
+    ("How do I remove a member from my team?", "knowledge"),
+    ("Where can I see my order NW-1003?", "account"),
+    ("Why did my payment fail?", "account"),
+    ("When does my subscription renew?", "account"),
+    ("How many seats are on my plan?", "account"),
+    ("My email is chen@harbor.test, what's my plan?", "account"),
+    ("Can you show my invoice for last month?", "account"),
+    ("Was my card charged twice for NW-1004?", "account"),
+    ("I'd like a refund for order NW-1006", "action"),
+    ("Please refund my duplicate charge", "action"),
+    ("Can you process a refund for NW-1001?", "action"),
+    ("I want my money back for the yearly plan", "action"),
+    ("Refund it please", "action"),
+]
+
+
+def test_keyword_router_accuracy_on_a_labelled_set():
+    wrong = [(text, want, route(text)) for text, want in LABELLED if route(text) != want]
+    accuracy = 1 - len(wrong) / len(LABELLED)
+    assert accuracy >= 0.9, wrong
+
+
+def test_routing_follows_the_conversation_across_turns(make_client):
+    model = scripted(
+        AIMessage(content="", tool_calls=[{
+            "name": "get_order", "args": {"email": "ben@brightlabs.test", "order_id": "NW-1011"},
+            "id": "c1",
+        }]),
+        AIMessage(content="NW-1011 looks like a duplicate charge. Shall I refund it?"),
+        AIMessage(content="", tool_calls=[{
+            "name": "request_refund",
+            "args": {"email": "ben@brightlabs.test", "order_id": "NW-1011", "reason": "Duplicate"},
+            "id": "c2",
+        }]),
+        AIMessage(content="Done, refunded."),
+        AIMessage(content="You can invite people from Settings → Members."),
+    )
+    client = make_client(model)
+    turns = [
+        "Was I charged twice? Order NW-1011, ben@brightlabs.test",
+        "Yes, refund it please",
+        "Thanks! Also, how do I invite a teammate to my workspace?",
+    ]
+    routes = []
+    for text in turns:
+        body = client.post("/api/chat", json={"thread_id": "thread-multi-1", "message": text}).text
+        routes += [line.split("data: ")[1] for line in body.splitlines()
+                   if line.startswith("data: {\"agent\"")]
+    assert routes == ['{"agent": "account"}', '{"agent": "action"}', '{"agent": "knowledge"}']

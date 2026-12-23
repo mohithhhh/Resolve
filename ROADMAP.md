@@ -39,7 +39,7 @@ Work is split into weeks. Each item is a small, self-contained change.
 - [x] Approval API: list pending, approve, reject, resume
 - [x] Admin approval queue in the UI
 - [x] Long-term customer memory with the LangGraph store
-- [ ] Tests for routing and the approval flow
+- [x] Tests for routing and the approval flow
 
 ## Week 4: Evals and guardrails
 

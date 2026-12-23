@@ -4,17 +4,19 @@ r"""The Resolve agent graph.
                                      \--> handoff (escalated to a human) --> remember
 
     <name>_agent --(tool calls?)--> <name>_tools --> <name>_agent ... --> remember --> END
-    action_agent --(tool calls?)--> approval --> action_tools (or back to action_agent)
                                          |
                        help-center search? --> grade --(relevant)--> <name>_agent
                                                  |
                                         (weak results) --> rewrite --> <name>_tools
 
+    action_agent --(tool calls?)--> review --> action_tools
+                                          \--> approval (paused until a person decides)
+
 The supervisor picks one agent per turn. Each agent has its own prompt and tools, and its
 own tool node, so it can only run the tools it was given. Every help-center search is
 graded; weak results trigger a rewritten search, up to MAX_QUERY_REWRITES times per turn.
 
-Refunds over $50 stop at `approval`: the graph saves a pending refund and pauses with
+Refunds over $50 stop at `approval`: `review` saves a pending refund, and the graph pauses with
 `interrupt()`. A person approves or rejects it through the approval API, which resumes
 the graph with `Command(resume={"approved": ..., "reviewer": ..., "note": ...})`.
 
@@ -78,6 +80,8 @@ class AgentState(MessagesState):
     # Long-term memory: who the customer is (from the run config) and what we remember.
     user_id: str | None
     memory: str
+    # Refund calls waiting for a person: tool call id -> what the approver is shown.
+    held_refunds: dict[str, dict[str, Any]]
     # Kept for the whole conversation: assistant message id -> sources it cites.
     citations: Annotated[dict[str, list[dict[str, Any]]], _merge]
 
@@ -234,12 +238,16 @@ def build_graph(
 
     action_tool_node = ToolNode(agent_tools["action"])
 
-    async def approval(state: AgentState, config: RunnableConfig) -> Command:
-        """Hold refunds that need a person's approval; run every other tool call."""
+    async def review(state: AgentState, config: RunnableConfig) -> Command:
+        """Decide once which refund calls must wait for a person, and save them in state.
+
+        `approval` re-runs from the top every time it is resumed, so it must not work
+        this out again: after the first decision, that refund is no longer pending.
+        """
         message = state["messages"][-1]
         thread_id = (config.get("configurable") or {}).get("thread_id")
         repo = await account_repository_provider()
-        held: dict[str, Any] = {}
+        held: dict[str, dict[str, Any]] = {}
         for call in message.tool_calls:
             if call["name"] != "request_refund":
                 continue
@@ -249,23 +257,29 @@ def build_graph(
                 args.get("reason", ""), thread_id,
             )
             if refund is not None:
-                held[call["id"]] = refund
+                held[call["id"]] = {
+                    "type": "refund_approval",
+                    "refund_id": refund.id,
+                    "order_id": refund.order_id,
+                    "amount_cents": refund.amount_cents,
+                    "amount": money(refund.amount_cents),
+                    "reason": refund.reason,
+                }
         if not held:
             return Command(goto="action_tools")
+        return Command(goto="approval", update={"held_refunds": held})
 
+    async def approval(state: AgentState, config: RunnableConfig) -> Command:
+        """Pause for each held refund, record the decisions, then run the other calls."""
+        message = state["messages"][-1]
+        held = state.get("held_refunds") or {}
+        repo = await account_repository_provider()
         results: list[BaseMessage] = []
-        for call_id, refund in held.items():
+        for call_id, payload in held.items():
             # Pauses the graph until the approval API resumes it with a decision.
-            decision = interrupt({
-                "type": "refund_approval",
-                "refund_id": refund.id,
-                "order_id": refund.order_id,
-                "amount_cents": refund.amount_cents,
-                "amount": money(refund.amount_cents),
-                "reason": refund.reason,
-            })
+            decision = interrupt(payload)
             text = await service.apply_refund_decision(
-                repo, refund.id, bool(decision.get("approved")),
+                repo, payload["refund_id"], bool(decision.get("approved")),
                 decision.get("reviewer") or "billing team", decision.get("note"),
             )
             results.append(ToolMessage(text, tool_call_id=call_id, name="request_refund"))
@@ -277,7 +291,10 @@ def build_graph(
             )
             results.extend(ran["messages"])
         searched = any(c["name"] == SEARCH_TOOL_NAME for c in others)
-        return Command(goto="grade" if searched else "action_agent", update={"messages": results})
+        return Command(
+            goto="grade" if searched else "action_agent",
+            update={"messages": results, "held_refunds": {}},
+        )
 
     builder = StateGraph(AgentState)
     builder.add_node("start_turn", start_turn)
@@ -294,12 +311,13 @@ def build_graph(
         builder.add_conditional_edges(
             f"{route}_agent",
             tools_condition,
-            {"tools": "approval" if route == "action" else f"{route}_tools", END: "remember"},
+            {"tools": "review" if route == "action" else f"{route}_tools", END: "remember"},
         )
         builder.add_conditional_edges(
             f"{route}_tools", make_after_tools(route), ["grade", f"{route}_agent"]
         )
-    builder.add_node("approval", approval, destinations=("action_tools", "action_agent", "grade"))
+    builder.add_node("review", review, destinations=("action_tools", "approval"))
+    builder.add_node("approval", approval, destinations=("action_agent", "grade"))
     builder.add_node("grade", grade, destinations=(*AGENT_NODES, "rewrite"))
     builder.add_node("rewrite", rewrite, destinations=tuple(f"{r}_tools" for r in ROUTES))
 

@@ -150,6 +150,31 @@ def test_other_tool_calls_run_after_the_decision(setup):
     assert "NW-1001: Team (yearly)" in tool_messages["call-0"].content
 
 
+def test_two_large_refunds_in_one_message_pause_one_after_the_other(setup):
+    s = setup(
+        AIMessage(content="", tool_calls=[
+            refund_call(),
+            refund_call("NW-1006", "eli@northstar.test", call_id="call-2"),
+        ]),
+        AIMessage(content="Both are decided."),
+    )
+    s.client.post("/api/chat", json={"thread_id": THREAD, "message": ASK})
+    first = s.state().interrupts[0].value
+    assert first["order_id"] == "NW-1001"
+
+    s.resume(approved=True, reviewer="sam")
+    second = s.state().interrupts[0].value
+    assert second["order_id"] == "NW-1006"
+    assert s.client.get(f"/api/threads/{THREAD}").json()["pending_approval"]["order_id"] == "NW-1006"
+
+    state = s.resume(approved=False, reviewer="sam", note="Ask the account owner.")
+    results = {m.tool_call_id: m.content for m in state["messages"] if isinstance(m, ToolMessage)}
+    assert "was approved" in results["call-1"]
+    assert "was not approved" in results["call-2"]
+    assert state["messages"][-1].content == "Both are decided."
+    assert len(asyncio.run(s.repo.list_refunds())) == 2
+
+
 def test_asking_again_reuses_the_pending_refund():
     repo = InMemoryAccountRepository()
     first = asyncio.run(service.refund_needing_approval(

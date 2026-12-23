@@ -107,3 +107,57 @@ def test_retry_loop_with_the_postgres_retriever():
     assert state["sources"][0]["source"] == "billing/refund-policy"
     (cited,) = state["citations"].values()
     assert [(c["number"], c["source"]) for c in cited] == [(1, "billing/refund-policy")]
+
+
+def test_refund_approval_survives_a_new_process():
+    """A refund pauses on one server instance and is approved from another."""
+    from resolve.accounts.repository import PostgresAccountRepository, create_schema, seed
+    from resolve.routes.approvals import Decision, _decide
+
+    thread = {"configurable": {"thread_id": f"pg-refund-{uuid.uuid4().hex[:8]}"}}
+    ask = AIMessage(content="", tool_calls=[{
+        "name": "request_refund", "id": "call-1",
+        "args": {"email": "ava@acme.test", "order_id": "NW-1001", "reason": "Wrong plan"},
+    }])
+
+    def graph_for(model, saver, repo):
+        async def provide():
+            return repo
+
+        return build_graph(model, saver, account_repository_provider=provide)
+
+    async def first_instance():
+        pool = await db.get_pool()
+        await create_schema(pool)
+        await seed(pool)
+        repo = PostgresAccountRepository(pool)
+        graph = graph_for(scripted(ask), await checkpoint.get_checkpointer(), repo)
+        await graph.ainvoke(
+            {"messages": [HumanMessage("I want a refund for NW-1001, ava@acme.test")]}, thread
+        )
+        state = await graph.aget_state(thread)
+        await checkpoint.close_checkpointer()
+        return state.next
+
+    async def second_instance():
+        pool = await db.get_pool()
+        repo = PostgresAccountRepository(pool)
+        graph = graph_for(
+            scripted(AIMessage(content="Your refund was approved.")),
+            await checkpoint.get_checkpointer(),
+            repo,
+        )
+        [refund] = await repo.list_refunds("pending_approval")
+        result = await _decide(refund.id, True, Decision(reviewer="sam"), repo, graph)
+        order = await repo.get_order("NW-1001")
+        state = await graph.aget_state(thread)
+        await checkpoint.close_checkpointer()
+        return refund.thread_id, result, order.status, state
+
+    assert asyncio.run(first_instance()) == ("approval",)
+    thread_id, result, order_status, state = asyncio.run(second_instance())
+    assert thread_id == thread["configurable"]["thread_id"]
+    assert (result.resumed, result.reply) == (True, "Your refund was approved.")
+    assert result.approval.status == "approved"
+    assert order_status == "refunded"
+    assert state.next == ()
