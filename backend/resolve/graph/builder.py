@@ -1,9 +1,9 @@
 r"""The Resolve agent graph.
 
     START -> start_turn -> supervisor --> knowledge_agent / account_agent / action_agent
-                                     \--> handoff (escalated to a human) --> END
+                                     \--> handoff (escalated to a human) --> remember
 
-    <name>_agent --(tool calls?)--> <name>_tools --> <name>_agent ... --> END
+    <name>_agent --(tool calls?)--> <name>_tools --> <name>_agent ... --> remember --> END
     action_agent --(tool calls?)--> approval --> action_tools (or back to action_agent)
                                          |
                        help-center search? --> grade --(relevant)--> <name>_agent
@@ -17,6 +17,9 @@ graded; weak results trigger a rewritten search, up to MAX_QUERY_REWRITES times 
 Refunds over $50 stop at `approval`: the graph saves a pending refund and pauses with
 `interrupt()`. A person approves or rejects it through the approval API, which resumes
 the graph with `Command(resume={"approved": ..., "reviewer": ..., "note": ...})`.
+
+With a store and a `user_id` in the run config, `start_turn` loads what is remembered about
+the customer from earlier conversations, and `remember` saves what this turn taught us.
 """
 
 from typing import Annotated, Any, Literal
@@ -28,6 +31,7 @@ from langchain_core.tools import BaseTool
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.graph.state import CompiledStateGraph
+from langgraph.store.base import BaseStore
 from langgraph.prebuilt import ToolNode, tools_condition
 from langchain_core.runnables import RunnableConfig
 from langgraph.types import Command, interrupt
@@ -47,6 +51,7 @@ from resolve.graph.account_tools import (
     make_account_tools,
 )
 from resolve.rag.grading import DocumentGrader, QueryRewriter, default_grading
+from resolve import memory as customer_memory
 from resolve.accounts import service
 from resolve.accounts.models import money
 from resolve.accounts.repository import get_account_repository
@@ -70,6 +75,9 @@ class AgentState(MessagesState):
     # The supervisor's triage of the latest message (intent, sentiment, escalation).
     triage: dict[str, Any]
     escalated: bool
+    # Long-term memory: who the customer is (from the run config) and what we remember.
+    user_id: str | None
+    memory: str
     # Kept for the whole conversation: assistant message id -> sources it cites.
     citations: Annotated[dict[str, list[dict[str, Any]]], _merge]
 
@@ -126,6 +134,7 @@ def build_graph(
     router: Router | None = None,
     grader: DocumentGrader | None = None,
     rewriter: QueryRewriter | None = None,
+    store: BaseStore | None = None,
 ) -> CompiledStateGraph:
     router = router or default_router(model)
     if grader is None or rewriter is None:
@@ -143,8 +152,22 @@ def build_graph(
         "action": [*(by_name[n] for n in READ_TOOL_NAMES + ACTION_TOOL_NAMES), search],
     }
 
-    async def start_turn(state: AgentState) -> dict:
-        return {"search_attempts": 0, "knowledge": "none", "sources": []}
+    async def start_turn(state: AgentState, config: RunnableConfig) -> dict:
+        update: dict[str, Any] = {"search_attempts": 0, "knowledge": "none", "sources": []}
+        user_id = (config.get("configurable") or {}).get("user_id")
+        update["user_id"] = user_id
+        update["memory"] = ""
+        if store is not None and user_id:
+            update["memory"] = customer_memory.describe(await customer_memory.load(store, user_id))
+        return update
+
+    async def remember(state: AgentState) -> dict:
+        user_id = state.get("user_id")
+        if store is not None and user_id:
+            question, turn = customer_memory.latest_turn(state["messages"])
+            intent = (state.get("triage") or {}).get("intent", "other")
+            await customer_memory.remember_turn(store, user_id, turn, question, intent)
+        return {}
 
     async def supervisor(state: AgentState) -> Command:
         triage = await router.triage(state["messages"], state.get("route"))
@@ -160,7 +183,9 @@ def build_graph(
         model_with_tools = model.bind_tools(agent_tools[route])
 
         async def agent(state: AgentState) -> dict:
-            prompt = system_prompt(route, state.get("knowledge", "none"))
+            prompt = system_prompt(
+                route, state.get("knowledge", "none"), state.get("memory", "")
+            )
             messages = [SystemMessage(prompt), *state["messages"]]
             response = await model_with_tools.ainvoke(messages)
             update: dict[str, Any] = {"messages": [response]}
@@ -258,7 +283,9 @@ def build_graph(
     builder.add_node("start_turn", start_turn)
     builder.add_node("supervisor", supervisor, destinations=(*AGENT_NODES, "handoff"))
     builder.add_node("handoff", handoff)
-    builder.add_edge("handoff", END)
+    builder.add_edge("handoff", "remember")
+    builder.add_node("remember", remember)
+    builder.add_edge("remember", END)
     for route in ROUTES:
         builder.add_node(f"{route}_agent", make_agent(route))
         builder.add_node(
@@ -267,7 +294,7 @@ def build_graph(
         builder.add_conditional_edges(
             f"{route}_agent",
             tools_condition,
-            {"tools": "approval" if route == "action" else f"{route}_tools", END: END},
+            {"tools": "approval" if route == "action" else f"{route}_tools", END: "remember"},
         )
         builder.add_conditional_edges(
             f"{route}_tools", make_after_tools(route), ["grade", f"{route}_agent"]
@@ -279,5 +306,5 @@ def build_graph(
     builder.add_edge(START, "start_turn")
     builder.add_edge("start_turn", "supervisor")
 
-    return builder.compile(checkpointer=checkpointer)
+    return builder.compile(checkpointer=checkpointer, store=store)
 

@@ -1,4 +1,5 @@
 import { readEvents } from './sse'
+import { currentUserId } from './thread'
 import type { ChatMessage, PendingApproval, StreamEvent, ThreadData } from './types'
 
 /** The `detail` of a FastAPI error response, or a generic message. */
@@ -20,7 +21,7 @@ export async function* streamChat(
   const response = await fetch('/api/chat', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ thread_id: threadId, message }),
+    body: JSON.stringify({ thread_id: threadId, message, user_id: currentUserId() }),
     signal,
   })
   if (!response.ok || !response.body) {
@@ -40,4 +41,10 @@ export async function fetchThread(threadId: string): Promise<ThreadData> {
     messages: body.messages.map((m) => ({ ...m, id: crypto.randomUUID() })),
     pendingApproval: body.pending_approval,
   }
+}
+
+/** Delete what Resolve remembers about this browser's customer. */
+export async function forgetMe(): Promise<void> {
+  const response = await fetch(`/api/users/${currentUserId()}/memory`, { method: 'DELETE' })
+  if (!response.ok) throw new Error(await errorMessage(response, 'Could not forget you'))
 }

@@ -3,12 +3,14 @@ import asyncio
 import pytest
 from fastapi.testclient import TestClient
 from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.store.memory import InMemoryStore
 
 from resolve.accounts.repository import InMemoryAccountRepository
 from resolve.agent import get_agent
 from resolve.config import get_settings
 from resolve.graph import build_graph
 from resolve.main import app
+from resolve.memory import get_store
 from resolve.rag.documents import load_chunks
 from resolve.rag.embeddings import HashingEmbeddings
 from resolve.rag.rerank import LexicalReranker
@@ -48,8 +50,9 @@ def _offline_settings(monkeypatch: pytest.MonkeyPatch):
 def make_client(retriever_provider):
     """Return a factory that builds a TestClient backed by the given chat model."""
 
-    def _make(model, repository=None) -> TestClient:
+    def _make(model, repository=None, store=None) -> TestClient:
         repository = repository or InMemoryAccountRepository()
+        store = store or InMemoryStore()
 
         async def provide_repository():
             return repository
@@ -59,8 +62,10 @@ def make_client(retriever_provider):
             checkpointer=InMemorySaver(),
             retriever_provider=retriever_provider,
             account_repository_provider=provide_repository,
+            store=store,
         )
         app.dependency_overrides[get_agent] = lambda: graph
+        app.dependency_overrides[get_store] = lambda: store
         return TestClient(app)
 
     yield _make

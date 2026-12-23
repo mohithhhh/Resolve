@@ -34,7 +34,9 @@ START -> supervisor --(triage)--> knowledge_agent | account_agent | action_agent
 3. **Corrective RAG.** Every help-center search is graded. Weak results are rewritten and
    retried, and if nothing relevant turns up the agent says it doesn't know. Answers cite their
    sources as [1], [2].
-4. **Accounts.** Customers, subscriptions, orders and refunds live in Postgres. Lookups are
+4. **Memory.** Within a conversation, the checkpointer keeps every message. Across
+   conversations, the LangGraph store remembers the customer's account email and recent issues.
+5. **Accounts.** Customers, subscriptions, orders and refunds live in Postgres. Lookups are
    scoped to the customer's email, and the refund policy (14 days for yearly plans, never for
    monthly, always for duplicate charges) is enforced in code, not left to the model. The same
    tools are also served over MCP.
@@ -90,6 +92,18 @@ PYTHONPATH=backend python -m resolve.accounts.seed
 
 Without `DATABASE_URL`, conversations, the knowledge base and the demo accounts are kept in memory. Without Langfuse or LangSmith keys,
 tracing is simply off.
+
+## Long-term memory
+
+Each browser has a random id (no login). With the LangGraph store (Postgres when
+`DATABASE_URL` is set), Resolve remembers per customer:
+
+- the account email, saved only after an account tool found that account
+- their last five questions, with the date and intent
+
+The next conversation starts with this in the agent's prompt, so a returning customer doesn't
+have to give their email again. "Forget me" in the chat header deletes it
+(`DELETE /api/users/{user_id}/memory`).
 
 ## Refund approvals
 

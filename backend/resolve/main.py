@@ -8,14 +8,17 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from resolve.checkpoint import close_checkpointer
 from resolve.config import get_settings
+from resolve.memory import reset_store
 from resolve.observability import tracing_status
 from resolve.routes.approvals import router as approvals_router
 from resolve.routes.chat import router as chat_router
+from resolve.routes.memory import router as memory_router
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     yield
+    reset_store()
     await close_checkpointer()
 
 
@@ -36,6 +39,7 @@ def create_app() -> FastAPI:
 
     app.include_router(chat_router)
     app.include_router(approvals_router)
+    app.include_router(memory_router)
 
     return app
 

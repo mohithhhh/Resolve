@@ -38,9 +38,19 @@ you don't have that information, and offer to hand the conversation to a human a
 """
 
 
-def system_prompt(route: str = "knowledge", knowledge: str = "none") -> str:
+MEMORY_NOTE = """
+What you remember about this customer from earlier conversations:
+{memory}
+Use the account email above for account lookups unless the customer gives a different one. \
+Don't repeat this list back to them; it may be out of date, and they can correct it.
+"""
+
+
+def system_prompt(route: str = "knowledge", knowledge: str = "none", memory: str = "") -> str:
     """The system prompt for an agent at this step of the turn."""
     prompt = BASE_PROMPT + AGENT_PROMPTS.get(route, AGENT_PROMPTS["knowledge"])
+    if memory:
+        prompt += MEMORY_NOTE.format(memory=memory)
     if knowledge == "not_found":
         prompt += NO_ANSWER_NOTE
     return prompt

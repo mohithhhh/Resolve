@@ -40,6 +40,8 @@ Agent = Annotated[CompiledStateGraph, Depends(get_agent)]
 class ChatRequest(BaseModel):
     thread_id: ThreadId
     message: str = Field(min_length=1, max_length=4000)
+    # Random id kept by the browser; links conversations for long-term memory.
+    user_id: ThreadId | None = None
 
 
 class Source(BaseModel):
@@ -84,7 +86,7 @@ def _sse(event: str, data: dict[str, Any]) -> str:
 
 
 async def _stream_turn(agent: CompiledStateGraph, request: ChatRequest) -> AsyncIterator[str]:
-    config = run_config(request.thread_id)
+    config = run_config(request.thread_id, request.user_id)
     try:
         async for mode, payload in agent.astream(
             {"messages": [HumanMessage(request.message)]},

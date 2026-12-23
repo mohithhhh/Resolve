@@ -7,6 +7,7 @@ from resolve.config import get_settings
 from resolve.graph import build_graph
 from resolve.graph.account_tools import load_mcp_account_tools
 from resolve.llm import get_chat_model
+from resolve.memory import get_store
 
 _agent: CompiledStateGraph | None = None
 
@@ -23,5 +24,6 @@ async def get_agent() -> CompiledStateGraph:
             get_chat_model(),
             checkpointer=await get_checkpointer(),
             account_tools=account_tools,
+            store=await get_store(),
         )
     return _agent

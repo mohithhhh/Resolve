@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { fetchThread, streamChat } from './api'
+import { fetchThread, forgetMe, streamChat } from './api'
 import { currentThreadId, startNewThread } from './thread'
 import type { ChatMessage, PendingApproval, Triage } from './types'
 
@@ -24,6 +24,7 @@ export function useChat() {
   const [activity, setActivity] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [triage, setTriage] = useState<Triage | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
   const [pendingApproval, setPendingApproval] = useState<PendingApproval | null>(null)
   const abortRef = useRef<AbortController | null>(null)
 
@@ -65,6 +66,7 @@ export function useChat() {
 
       const assistantId = crypto.randomUUID()
       setError(null)
+      setNotice(null)
       setStreaming(true)
       setMessages((prev) => [...prev, { id: crypto.randomUUID(), role: 'user', content: message }])
 
@@ -130,6 +132,15 @@ export function useChat() {
     setThreadId(startNewThread())
   }, [])
 
+  const forget = useCallback(async () => {
+    try {
+      await forgetMe()
+      setNotice('Done. Resolve no longer remembers you from earlier conversations.')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not forget you.')
+    }
+  }, [])
+
   return {
     threadId,
     messages,
@@ -138,7 +149,9 @@ export function useChat() {
     error,
     triage,
     pendingApproval,
+    notice,
     send,
     newConversation,
+    forget,
   }
 }

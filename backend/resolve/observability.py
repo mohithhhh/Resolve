@@ -31,7 +31,7 @@ def run_config(thread_id: str, user_id: str | None = None) -> dict[str, Any]:
     if user_id:
         metadata["langfuse_user_id"] = user_id
     return {
-        "configurable": {"thread_id": thread_id},
+        "configurable": {"thread_id": thread_id, "user_id": user_id},
         "callbacks": langfuse_callbacks(),
         "metadata": metadata,
         "run_name": "resolve-chat",

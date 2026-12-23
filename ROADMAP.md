@@ -38,7 +38,7 @@ Work is split into weeks. Each item is a small, self-contained change.
 - [x] Refunds over $50 pause the graph with `interrupt()`
 - [x] Approval API: list pending, approve, reject, resume
 - [x] Admin approval queue in the UI
-- [ ] Long-term customer memory with the LangGraph store
+- [x] Long-term customer memory with the LangGraph store
 - [ ] Tests for routing and the approval flow
 
 ## Week 4: Evals and guardrails
