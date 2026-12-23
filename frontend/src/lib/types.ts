@@ -18,6 +18,19 @@ export interface ChatMessage {
   sources?: Source[]
 }
 
+/** A refund the conversation is paused on until the billing team decides. */
+export interface PendingApproval {
+  refund_id: string
+  order_id: string
+  amount: string
+  reason: string
+}
+
+export interface ThreadData {
+  messages: ChatMessage[]
+  pendingApproval: PendingApproval | null
+}
+
 export type Route = 'knowledge' | 'account' | 'action'
 
 /** The supervisor's structured decision for the latest message. */
@@ -36,5 +49,6 @@ export type StreamEvent =
   | { event: 'triage'; data: Triage }
   | { event: 'route'; data: { agent: Route } }
   | { event: 'sources'; data: { sources: Source[] } }
+  | { event: 'approval'; data: PendingApproval }
   | { event: 'error'; data: { message: string } }
   | { event: 'done'; data: Record<string, never> }

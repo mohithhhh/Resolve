@@ -88,3 +88,43 @@ async def request_refund(repo: AccountRepository, email: str, order_id: str, rea
         f"Refund {refund.id} of {money(amount)} for {order.id} was approved. It usually "
         "appears within 5 to 10 business days."
     )
+
+
+async def refund_needing_approval(
+    repo: AccountRepository, email: str, order_id: str, reason: str, thread_id: str | None
+):
+    """If this refund request must wait for a person, return the pending refund for it.
+
+    Reuses a refund already waiting for this order, so asking twice (or re-running the
+    step after a pause) never creates a second one. Returns None when the request can be
+    handled straight away: not found, not eligible, or small enough to approve at once.
+    """
+    customer, order = await _customer_order(repo, email, order_id)
+    if order is None:
+        return None
+    for refund in await repo.list_refunds("pending_approval"):
+        if refund.order_id == order.id:
+            return refund
+    eligibility = refund_eligibility(order, await repo.list_orders(customer.id))
+    if not eligibility.eligible or not needs_approval(eligibility.max_amount_cents):
+        return None
+    return await repo.create_refund(
+        order, eligibility.max_amount_cents, reason, "pending_approval", thread_id=thread_id
+    )
+
+
+async def apply_refund_decision(
+    repo: AccountRepository, refund_id: str, approved: bool, reviewer: str, note: str | None
+) -> str:
+    """Record a person's decision on a refund and describe the outcome for the customer."""
+    refund = await repo.decide_refund(refund_id, approved, reviewer, note)
+    if refund is None:
+        return f"Refund {refund_id} was not found."
+    amount = money(refund.amount_cents)
+    if refund.status == "approved":
+        return (
+            f"Refund {refund.id} of {amount} for {refund.order_id} was approved by the billing "
+            "team. It usually appears within 5 to 10 business days."
+        )
+    text = f"Refund {refund.id} of {amount} for {refund.order_id} was not approved by the billing team."
+    return f"{text} Note from the team: {refund.note}" if refund.note else text

@@ -53,6 +53,8 @@ class Refund:
     decided_at: datetime | None = None
     decided_by: str | None = None
     note: str | None = None
+    # The conversation that asked for the refund, so an approval can resume it.
+    thread_id: str | None = None
 
 
 def money(cents: int) -> str:

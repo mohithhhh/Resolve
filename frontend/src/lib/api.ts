@@ -1,5 +1,16 @@
 import { readEvents } from './sse'
-import type { ChatMessage, StreamEvent } from './types'
+import type { ChatMessage, PendingApproval, StreamEvent, ThreadData } from './types'
+
+/** The `detail` of a FastAPI error response, or a generic message. */
+export async function errorMessage(response: Response, fallback: string): Promise<string> {
+  try {
+    const body: { detail?: unknown } = await response.json()
+    if (typeof body.detail === 'string') return body.detail
+  } catch {
+    // not JSON
+  }
+  return `${fallback} (${response.status})`
+}
 
 export async function* streamChat(
   threadId: string,
@@ -13,14 +24,20 @@ export async function* streamChat(
     signal,
   })
   if (!response.ok || !response.body) {
-    throw new Error(`Chat request failed (${response.status})`)
+    throw new Error(await errorMessage(response, 'Chat request failed'))
   }
   yield* readEvents(response.body)
 }
 
-export async function fetchThread(threadId: string): Promise<ChatMessage[]> {
+export async function fetchThread(threadId: string): Promise<ThreadData> {
   const response = await fetch(`/api/threads/${threadId}`)
   if (!response.ok) throw new Error(`Could not load conversation (${response.status})`)
-  const body: { messages: Omit<ChatMessage, 'id'>[] } = await response.json()
-  return body.messages.map((m) => ({ ...m, id: crypto.randomUUID() }))
+  const body: {
+    messages: Omit<ChatMessage, 'id'>[]
+    pending_approval: PendingApproval | null
+  } = await response.json()
+  return {
+    messages: body.messages.map((m) => ({ ...m, id: crypto.randomUUID() })),
+    pendingApproval: body.pending_approval,
+  }
 }

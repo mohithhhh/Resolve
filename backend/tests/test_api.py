@@ -81,6 +81,7 @@ def test_unknown_thread_has_no_messages(make_client):
     assert client.get("/api/threads/never-used").json() == {
         "thread_id": "never-used",
         "messages": [],
+        "pending_approval": None,
     }
 
 

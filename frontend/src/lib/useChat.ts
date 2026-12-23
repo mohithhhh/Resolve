@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { fetchThread, streamChat } from './api'
 import { currentThreadId, startNewThread } from './thread'
-import type { ChatMessage, Triage } from './types'
+import type { ChatMessage, PendingApproval, Triage } from './types'
+
+const APPROVAL_POLL_MS = 4000
 
 const TOOL_LABELS: Record<string, string> = {
   lookup_customer: 'Looking up your account',
@@ -22,13 +24,16 @@ export function useChat() {
   const [activity, setActivity] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [triage, setTriage] = useState<Triage | null>(null)
+  const [pendingApproval, setPendingApproval] = useState<PendingApproval | null>(null)
   const abortRef = useRef<AbortController | null>(null)
 
   useEffect(() => {
     let cancelled = false
     fetchThread(threadId)
-      .then((history) => {
-        if (!cancelled) setMessages(history)
+      .then((thread) => {
+        if (cancelled) return
+        setMessages(thread.messages)
+        setPendingApproval(thread.pendingApproval)
       })
       .catch(() => {
         if (!cancelled) setError('Could not load this conversation.')
@@ -38,10 +43,25 @@ export function useChat() {
     }
   }, [threadId])
 
+  // While a refund waits for the billing team, check back until the conversation resumes.
+  useEffect(() => {
+    if (!pendingApproval) return
+    const timer = setInterval(() => {
+      fetchThread(threadId)
+        .then((thread) => {
+          if (thread.pendingApproval) return
+          setMessages(thread.messages)
+          setPendingApproval(null)
+        })
+        .catch(() => {})
+    }, APPROVAL_POLL_MS)
+    return () => clearInterval(timer)
+  }, [pendingApproval, threadId])
+
   const send = useCallback(
     async (text: string) => {
       const message = text.trim()
-      if (!message || streaming) return
+      if (!message || streaming || pendingApproval) return
 
       const assistantId = crypto.randomUUID()
       setError(null)
@@ -64,6 +84,8 @@ export function useChat() {
           if (event === 'token') {
             setActivity(null)
             appendToAssistant(data.text)
+          } else if (event === 'approval') {
+            setPendingApproval(data)
           } else if (event === 'triage') {
             setTriage(data)
           } else if (event === 'tool_call') {
@@ -71,7 +93,12 @@ export function useChat() {
           } else if (event === 'tool_result') {
             setMessages((prev) => [
               ...prev,
-              { id: crypto.randomUUID(), role: 'tool', name: data.name, content: data.content },
+              {
+                id: crypto.randomUUID(),
+                role: 'tool',
+                name: data.name,
+                content: data.content,
+              },
             ])
           } else if (event === 'sources') {
             setMessages((prev) =>
@@ -91,7 +118,7 @@ export function useChat() {
         abortRef.current = null
       }
     },
-    [streaming, threadId],
+    [streaming, pendingApproval, threadId],
   )
 
   const newConversation = useCallback(() => {
@@ -99,8 +126,19 @@ export function useChat() {
     setMessages([])
     setError(null)
     setTriage(null)
+    setPendingApproval(null)
     setThreadId(startNewThread())
   }, [])
 
-  return { threadId, messages, streaming, activity, error, triage, send, newConversation }
+  return {
+    threadId,
+    messages,
+    streaming,
+    activity,
+    error,
+    triage,
+    pendingApproval,
+    send,
+    newConversation,
+  }
 }

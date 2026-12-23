@@ -10,6 +10,7 @@ Stream events:
     triage       {"route", "intent", "sentiment", "escalate", "reason"}  supervisor's decision
     route        {"agent": "knowledge" | "account" | "action"}  the agent handling this turn
     sources      {"sources": [{number, title, section, source}]}  articles the answer cites
+    approval     {"refund_id", "order_id", "amount", "reason", ...}  the turn paused for approval
     error        {"message": "..."}
     done         {}
 """
@@ -19,7 +20,7 @@ import logging
 from collections.abc import AsyncIterator
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, Path
+from fastapi import APIRouter, Depends, HTTPException, Path
 from fastapi.responses import StreamingResponse
 from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage, HumanMessage, ToolMessage
 from langgraph.graph.state import CompiledStateGraph
@@ -55,9 +56,27 @@ class ChatMessage(BaseModel):
     sources: list[Source] = []
 
 
+class PendingApproval(BaseModel):
+    refund_id: str
+    order_id: str
+    amount: str
+    reason: str
+
+
 class ThreadResponse(BaseModel):
     thread_id: str
     messages: list[ChatMessage]
+    # Set while the conversation is paused, waiting for a person to decide on a refund.
+    pending_approval: PendingApproval | None = None
+
+
+def pending_approvals(snapshot: Any) -> list[dict[str, Any]]:
+    """Refund approvals a paused thread is waiting for."""
+    return [
+        i.value
+        for i in getattr(snapshot, "interrupts", ()) or ()
+        if isinstance(i.value, dict) and i.value.get("type") == "refund_approval"
+    ]
 
 
 def _sse(event: str, data: dict[str, Any]) -> str:
@@ -73,7 +92,12 @@ async def _stream_turn(agent: CompiledStateGraph, request: ChatRequest) -> Async
             stream_mode=["messages", "updates"],
         ):
             if mode == "updates":
+                for interrupt in payload.get("__interrupt__", ()):
+                    if isinstance(interrupt.value, dict):
+                        yield _sse("approval", interrupt.value)
                 for node, update in payload.items():
+                    if node == "__interrupt__":
+                        continue
                     update = update or {}
                     if node == "supervisor" and update.get("triage"):
                         yield _sse("triage", update["triage"])
@@ -109,8 +133,14 @@ async def _stream_turn(agent: CompiledStateGraph, request: ChatRequest) -> Async
         flush_traces()
 
 
-@router.post("/chat")
+@router.post("/chat", responses={409: {"description": "Waiting for a refund decision"}})
 async def chat(request: ChatRequest, agent: Agent) -> StreamingResponse:
+    snapshot = await agent.aget_state({"configurable": {"thread_id": request.thread_id}})
+    if pending_approvals(snapshot):
+        raise HTTPException(
+            status_code=409,
+            detail="This conversation is waiting for the billing team to decide on a refund.",
+        )
     return StreamingResponse(
         _stream_turn(agent, request),
         media_type="text/event-stream",
@@ -146,4 +176,9 @@ async def get_thread(
     converted = [
         m for m in (_to_chat_message(msg, citations) for msg in values.get("messages", [])) if m
     ]
-    return ThreadResponse(thread_id=thread_id, messages=converted)
+    pending = pending_approvals(snapshot)
+    return ThreadResponse(
+        thread_id=thread_id,
+        messages=converted,
+        pending_approval=PendingApproval(**pending[0]) if pending else None,
+    )

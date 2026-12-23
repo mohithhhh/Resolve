@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { ApprovalNotice } from './components/ApprovalNotice'
 import { Composer } from './components/Composer'
 import { MessageBubble } from './components/MessageBubble'
 import { TriageBanner } from './components/TriageBanner'
@@ -11,12 +12,13 @@ const SUGGESTIONS = [
 ]
 
 export default function App() {
-  const { messages, streaming, activity, error, triage, send, newConversation } = useChat()
+  const { messages, streaming, activity, error, triage, pendingApproval, send, newConversation } =
+    useChat()
   const bottomRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [messages, activity])
+  }, [messages, activity, pendingApproval])
 
   return (
     <div className="flex h-full flex-col bg-slate-50">
@@ -54,6 +56,7 @@ export default function App() {
           <MessageBubble key={m.id} message={m} />
         ))}
         {triage && <TriageBanner triage={triage} />}
+        {pendingApproval && <ApprovalNotice approval={pendingApproval} />}
         {streaming && (
           <p className="text-xs text-slate-400" aria-live="polite">
             {activity ?? 'Typing…'}
@@ -68,7 +71,7 @@ export default function App() {
       </main>
 
       <div className="mx-auto w-full max-w-3xl">
-        <Composer disabled={streaming} onSend={send} />
+        <Composer disabled={streaming || pendingApproval !== null} onSend={send} />
       </div>
     </div>
   )

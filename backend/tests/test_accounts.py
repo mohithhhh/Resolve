@@ -84,6 +84,20 @@ def test_pending_refund_leaves_the_order_paid(repo):
     assert run(repo.list_refunds("rejected")) == []
 
 
+def test_deciding_a_pending_refund(repo):
+    order = run(repo.get_order("NW-1001"))
+    refund = run(repo.create_refund(order, 48000, "Wrong plan", "pending_approval", "thread-1"))
+    assert run(repo.get_refund(refund.id)).thread_id == "thread-1"
+
+    approved = run(repo.decide_refund(refund.id, True, "sam", "OK"))
+    assert (approved.status, approved.decided_by, approved.note) == ("approved", "sam", "OK")
+    assert approved.decided_at is not None
+    assert run(repo.get_order("NW-1001")).status == "refunded"
+    # A decided refund can't be decided again; unknown ids return None.
+    assert run(repo.decide_refund(refund.id, False, "alex")).status == "approved"
+    assert run(repo.decide_refund("R-NOPE", True, "sam")) is None
+
+
 @pytest.mark.parametrize(
     ("order_id", "eligible", "reason_part"),
     [

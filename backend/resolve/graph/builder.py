@@ -4,6 +4,7 @@ r"""The Resolve agent graph.
                                      \--> handoff (escalated to a human) --> END
 
     <name>_agent --(tool calls?)--> <name>_tools --> <name>_agent ... --> END
+    action_agent --(tool calls?)--> approval --> action_tools (or back to action_agent)
                                          |
                        help-center search? --> grade --(relevant)--> <name>_agent
                                                  |
@@ -12,6 +13,10 @@ r"""The Resolve agent graph.
 The supervisor picks one agent per turn. Each agent has its own prompt and tools, and its
 own tool node, so it can only run the tools it was given. Every help-center search is
 graded; weak results trigger a rewritten search, up to MAX_QUERY_REWRITES times per turn.
+
+Refunds over $50 stop at `approval`: the graph saves a pending refund and pauses with
+`interrupt()`. A person approves or rejects it through the approval API, which resumes
+the graph with `Command(resume={"approved": ..., "reviewer": ..., "note": ...})`.
 """
 
 from typing import Annotated, Any, Literal
@@ -24,7 +29,8 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.prebuilt import ToolNode, tools_condition
-from langgraph.types import Command
+from langchain_core.runnables import RunnableConfig
+from langgraph.types import Command, interrupt
 
 from resolve.graph.knowledge import (
     SEARCH_TOOL_NAME,
@@ -41,6 +47,8 @@ from resolve.graph.account_tools import (
     make_account_tools,
 )
 from resolve.rag.grading import DocumentGrader, QueryRewriter, default_grading
+from resolve.accounts import service
+from resolve.accounts.models import money
 from resolve.accounts.repository import get_account_repository
 from resolve.rag.retriever import get_retriever
 
@@ -199,6 +207,53 @@ def build_graph(
             update={"messages": [AIMessage(content="", tool_calls=[call])]},
         )
 
+    action_tool_node = ToolNode(agent_tools["action"])
+
+    async def approval(state: AgentState, config: RunnableConfig) -> Command:
+        """Hold refunds that need a person's approval; run every other tool call."""
+        message = state["messages"][-1]
+        thread_id = (config.get("configurable") or {}).get("thread_id")
+        repo = await account_repository_provider()
+        held: dict[str, Any] = {}
+        for call in message.tool_calls:
+            if call["name"] != "request_refund":
+                continue
+            args = call["args"]
+            refund = await service.refund_needing_approval(
+                repo, args.get("email", ""), args.get("order_id", ""),
+                args.get("reason", ""), thread_id,
+            )
+            if refund is not None:
+                held[call["id"]] = refund
+        if not held:
+            return Command(goto="action_tools")
+
+        results: list[BaseMessage] = []
+        for call_id, refund in held.items():
+            # Pauses the graph until the approval API resumes it with a decision.
+            decision = interrupt({
+                "type": "refund_approval",
+                "refund_id": refund.id,
+                "order_id": refund.order_id,
+                "amount_cents": refund.amount_cents,
+                "amount": money(refund.amount_cents),
+                "reason": refund.reason,
+            })
+            text = await service.apply_refund_decision(
+                repo, refund.id, bool(decision.get("approved")),
+                decision.get("reviewer") or "billing team", decision.get("note"),
+            )
+            results.append(ToolMessage(text, tool_call_id=call_id, name="request_refund"))
+
+        others = [c for c in message.tool_calls if c["id"] not in held]
+        if others:
+            ran = await action_tool_node.ainvoke(
+                {"messages": [AIMessage(content="", tool_calls=others)]}, config
+            )
+            results.extend(ran["messages"])
+        searched = any(c["name"] == SEARCH_TOOL_NAME for c in others)
+        return Command(goto="grade" if searched else "action_agent", update={"messages": results})
+
     builder = StateGraph(AgentState)
     builder.add_node("start_turn", start_turn)
     builder.add_node("supervisor", supervisor, destinations=(*AGENT_NODES, "handoff"))
@@ -206,15 +261,18 @@ def build_graph(
     builder.add_edge("handoff", END)
     for route in ROUTES:
         builder.add_node(f"{route}_agent", make_agent(route))
-        builder.add_node(f"{route}_tools", ToolNode(agent_tools[route]))
+        builder.add_node(
+            f"{route}_tools", action_tool_node if route == "action" else ToolNode(agent_tools[route])
+        )
         builder.add_conditional_edges(
             f"{route}_agent",
             tools_condition,
-            {"tools": f"{route}_tools", END: END},
+            {"tools": "approval" if route == "action" else f"{route}_tools", END: END},
         )
         builder.add_conditional_edges(
             f"{route}_tools", make_after_tools(route), ["grade", f"{route}_agent"]
         )
+    builder.add_node("approval", approval, destinations=("action_tools", "action_agent", "grade"))
     builder.add_node("grade", grade, destinations=(*AGENT_NODES, "rewrite"))
     builder.add_node("rewrite", rewrite, destinations=tuple(f"{r}_tools" for r in ROUTES))
 

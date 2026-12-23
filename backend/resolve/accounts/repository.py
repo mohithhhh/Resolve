@@ -19,9 +19,18 @@ class AccountRepository(Protocol):
     async def list_orders(self, customer_id: str) -> list[Order]: ...
     async def get_order(self, order_id: str) -> Order | None: ...
     async def create_refund(
-        self, order: Order, amount_cents: int, reason: str, status: RefundStatus
+        self,
+        order: Order,
+        amount_cents: int,
+        reason: str,
+        status: RefundStatus,
+        thread_id: str | None = None,
     ) -> Refund: ...
     async def list_refunds(self, status: RefundStatus | None = None) -> list[Refund]: ...
+    async def get_refund(self, refund_id: str) -> Refund | None: ...
+    async def decide_refund(
+        self, refund_id: str, approved: bool, reviewer: str, note: str | None = None
+    ) -> Refund | None: ...
 
 
 def _new_refund_id() -> str:
@@ -57,18 +66,39 @@ class InMemoryAccountRepository:
         return self.orders.get(order_id.strip().upper())
 
     async def create_refund(
-        self, order: Order, amount_cents: int, reason: str, status: RefundStatus
+        self,
+        order: Order,
+        amount_cents: int,
+        reason: str,
+        status: RefundStatus,
+        thread_id: str | None = None,
     ) -> Refund:
         refund = Refund(_new_refund_id(), order.id, order.customer_id, amount_cents, reason,
-                        status, datetime.now(UTC))
+                        status, datetime.now(UTC), thread_id=thread_id)
         self.refunds[refund.id] = refund
         if status == "approved":
-            self.orders[order.id] = replace(order, status="refunded")
+            self.orders[order.id] = replace(self.orders[order.id], status="refunded")
         return refund
 
     async def list_refunds(self, status: RefundStatus | None = None) -> list[Refund]:
         refunds = [r for r in self.refunds.values() if status is None or r.status == status]
         return sorted(refunds, key=lambda r: r.requested_at, reverse=True)
+
+    async def get_refund(self, refund_id: str) -> Refund | None:
+        return self.refunds.get(refund_id)
+
+    async def decide_refund(
+        self, refund_id: str, approved: bool, reviewer: str, note: str | None = None
+    ) -> Refund | None:
+        refund = self.refunds.get(refund_id)
+        if refund is None or refund.status != "pending_approval":
+            return refund
+        refund = replace(refund, status="approved" if approved else "rejected",
+                         decided_at=datetime.now(UTC), decided_by=reviewer, note=note)
+        self.refunds[refund_id] = refund
+        if approved:
+            self.orders[refund.order_id] = replace(self.orders[refund.order_id], status="refunded")
+        return refund
 
 
 SCHEMA = """
@@ -107,8 +137,10 @@ CREATE TABLE IF NOT EXISTS refunds (
     requested_at timestamptz NOT NULL DEFAULT now(),
     decided_at timestamptz,
     decided_by text,
-    note text
+    note text,
+    thread_id text
 );
+ALTER TABLE refunds ADD COLUMN IF NOT EXISTS thread_id text;
 CREATE INDEX IF NOT EXISTS refunds_status_idx ON refunds (status, requested_at DESC);
 """
 
@@ -156,16 +188,23 @@ class PostgresAccountRepository:
         return Order(**row) if row else None
 
     async def create_refund(
-        self, order: Order, amount_cents: int, reason: str, status: RefundStatus
+        self,
+        order: Order,
+        amount_cents: int,
+        reason: str,
+        status: RefundStatus,
+        thread_id: str | None = None,
     ) -> Refund:
         refund_id = _new_refund_id()
         async with self.pool.connection() as conn:
             async with conn.transaction():
                 row = await (
                     await conn.execute(
-                        "INSERT INTO refunds (id, order_id, customer_id, amount_cents, reason, status) "
-                        "VALUES (%s, %s, %s, %s, %s, %s) RETURNING *",
-                        (refund_id, order.id, order.customer_id, amount_cents, reason, status),
+                        "INSERT INTO refunds "
+                        "(id, order_id, customer_id, amount_cents, reason, status, thread_id) "
+                        "VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING *",
+                        (refund_id, order.id, order.customer_id, amount_cents, reason, status,
+                         thread_id),
                     )
                 ).fetchone()
                 if status == "approved":
@@ -182,6 +221,31 @@ class PostgresAccountRepository:
                 "SELECT * FROM refunds WHERE status = %s ORDER BY requested_at DESC", (status,)
             )
         return [Refund(**row) for row in rows]
+
+    async def get_refund(self, refund_id: str) -> Refund | None:
+        row = await self._one("SELECT * FROM refunds WHERE id = %s", (refund_id,))
+        return Refund(**row) if row else None
+
+    async def decide_refund(
+        self, refund_id: str, approved: bool, reviewer: str, note: str | None = None
+    ) -> Refund | None:
+        status = "approved" if approved else "rejected"
+        async with self.pool.connection() as conn:
+            async with conn.transaction():
+                row = await (
+                    await conn.execute(
+                        "UPDATE refunds SET status = %s, decided_at = now(), decided_by = %s, "
+                        "note = %s WHERE id = %s AND status = 'pending_approval' RETURNING *",
+                        (status, reviewer, note, refund_id),
+                    )
+                ).fetchone()
+                if row and approved:
+                    await conn.execute(
+                        "UPDATE orders SET status = 'refunded' WHERE id = %s", (row["order_id"],)
+                    )
+        if row is None:
+            return await self.get_refund(refund_id)
+        return Refund(**row)
 
 
 async def create_schema(pool: AsyncConnectionPool) -> None:
