@@ -9,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from resolve.checkpoint import close_checkpointer
 from resolve.config import get_settings
 from resolve.observability import tracing_status
+from resolve.routes.approvals import router as approvals_router
 from resolve.routes.chat import router as chat_router
 
 
@@ -34,6 +35,7 @@ def create_app() -> FastAPI:
         return {"status": "ok", "tracing": tracing_status()}
 
     app.include_router(chat_router)
+    app.include_router(approvals_router)
 
     return app
 

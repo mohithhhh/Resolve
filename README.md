@@ -91,6 +91,22 @@ PYTHONPATH=backend python -m resolve.accounts.seed
 Without `DATABASE_URL`, conversations, the knowledge base and the demo accounts are kept in memory. Without Langfuse or LangSmith keys,
 tracing is simply off.
 
+## Refund approvals
+
+Refunds over $50 pause the conversation with LangGraph's `interrupt()`. The pending refund is
+saved with its conversation id, and the customer sees that it is waiting for the billing team.
+A person decides through the admin API, which resumes the paused graph so the agent can tell
+the customer the outcome:
+
+```bash
+curl -H "Authorization: Bearer $ADMIN_TOKEN" localhost:8000/api/approvals
+curl -X POST -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{"reviewer": "sam", "note": "Within the 14-day window"}' \
+  localhost:8000/api/approvals/R-1A2B3C4D/approve      # or /reject
+```
+
+Set `ADMIN_TOKEN` in any shared deployment. Without it the admin API is open.
+
 ## MCP server
 
 The account tools (`lookup_customer`, `list_orders`, `get_order`, `request_refund`) are also

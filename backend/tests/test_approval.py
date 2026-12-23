@@ -10,7 +10,7 @@ from langgraph.types import Command
 
 from fakes import scripted
 from resolve.accounts import service
-from resolve.accounts.repository import InMemoryAccountRepository
+from resolve.accounts.repository import InMemoryAccountRepository, get_account_repository
 from resolve.agent import get_agent
 from resolve.graph import build_graph
 from resolve.main import app
@@ -42,6 +42,7 @@ class Setup:
             account_repository_provider=provide,
         )
         app.dependency_overrides[get_agent] = lambda: self.graph
+        app.dependency_overrides[get_account_repository] = provide
         self.client = TestClient(app)
         self.config = {"configurable": {"thread_id": THREAD}}
 
@@ -172,3 +173,93 @@ def test_deciding_twice_keeps_the_first_decision():
     again = asyncio.run(repo.decide_refund(refund.id, True, "alex"))
     assert (again.status, again.decided_by) == ("rejected", "sam")
     assert asyncio.run(repo.get_order("NW-1001")).status == "paid"
+
+
+# Approval API
+
+
+def ask_for_refund(s: Setup) -> str:
+    events = parse_events(s.client.post("/api/chat", json={"thread_id": THREAD, "message": ASK}).text)
+    return events[-2][1]["refund_id"]
+
+
+def test_list_pending_approvals(setup):
+    s = setup(AIMessage(content="", tool_calls=[refund_call()]))
+    refund_id = ask_for_refund(s)
+
+    [item] = s.client.get("/api/approvals").json()
+    assert item["refund_id"] == refund_id
+    assert (item["customer_name"], item["customer_email"]) == ("Ava Patel", "ava@acme.test")
+    assert (item["order_description"], item["amount"]) == ("Team (yearly)", "$480.00")
+    assert (item["status"], item["thread_id"]) == ("pending_approval", THREAD)
+    assert s.client.get("/api/approvals", params={"status": "approved"}).json() == []
+    assert len(s.client.get("/api/approvals", params={"status": "all"}).json()) == 1
+
+
+def test_approve_resumes_the_conversation(setup):
+    s = setup(
+        AIMessage(content="", tool_calls=[refund_call()]),
+        AIMessage(content="Good news: your refund was approved."),
+    )
+    refund_id = ask_for_refund(s)
+
+    body = s.client.post(f"/api/approvals/{refund_id}/approve", json={"reviewer": "sam"}).json()
+    assert body["resumed"] is True
+    assert body["reply"] == "Good news: your refund was approved."
+    assert (body["approval"]["status"], body["approval"]["decided_by"]) == ("approved", "sam")
+
+    thread = s.client.get(f"/api/threads/{THREAD}").json()
+    assert thread["pending_approval"] is None
+    assert thread["messages"][-1]["content"] == "Good news: your refund was approved."
+    assert s.client.get("/api/approvals").json() == []
+    assert asyncio.run(s.repo.get_order("NW-1001")).status == "refunded"
+
+    again = s.client.post(f"/api/approvals/{refund_id}/approve", json={"reviewer": "sam"})
+    assert again.status_code == 409
+
+
+def test_reject_with_a_note(setup):
+    s = setup(
+        AIMessage(content="", tool_calls=[refund_call()]),
+        AIMessage(content="Sorry, it was not approved."),
+    )
+    refund_id = ask_for_refund(s)
+    body = s.client.post(
+        f"/api/approvals/{refund_id}/reject", json={"reviewer": "sam", "note": "Used for 6 days."}
+    ).json()
+    assert (body["approval"]["status"], body["approval"]["note"]) == ("rejected", "Used for 6 days.")
+    assert body["reply"] == "Sorry, it was not approved."
+    assert asyncio.run(s.repo.get_order("NW-1001")).status == "paid"
+
+
+def test_refunds_without_a_paused_conversation_are_just_recorded(setup):
+    s = setup()
+    text = asyncio.run(service.request_refund(s.repo, "ava@acme.test", "NW-1001", "Wrong plan"))
+    assert "waiting for approval" in text
+    [refund] = asyncio.run(s.repo.list_refunds())
+
+    body = s.client.post(f"/api/approvals/{refund.id}/approve", json={"reviewer": "sam"}).json()
+    assert (body["resumed"], body["reply"]) == (False, None)
+    assert body["approval"]["status"] == "approved"
+
+
+def test_bad_requests(setup):
+    s = setup()
+    assert s.client.post("/api/approvals/R-00000000/approve", json={"reviewer": "sam"}).status_code == 404
+    assert s.client.post("/api/approvals/nope/approve", json={"reviewer": "sam"}).status_code == 422
+    assert s.client.post("/api/approvals/R-00000000/approve", json={"reviewer": ""}).status_code == 422
+
+
+def test_admin_token_is_required_when_set(setup, monkeypatch):
+    from resolve.config import get_settings
+
+    monkeypatch.setenv("ADMIN_TOKEN", "s3cret")
+    get_settings.cache_clear()
+    s = setup()
+    assert s.client.get("/api/approvals").status_code == 401
+    wrong = {"Authorization": "Bearer nope"}
+    assert s.client.get("/api/approvals", headers=wrong).status_code == 401
+    right = {"Authorization": "Bearer s3cret"}
+    assert s.client.get("/api/approvals", headers=right).status_code == 200
+    # The customer chat doesn't need the admin token.
+    assert s.client.get(f"/api/threads/{THREAD}").status_code == 200

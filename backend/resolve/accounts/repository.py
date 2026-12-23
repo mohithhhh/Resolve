@@ -15,6 +15,7 @@ from resolve.db import get_pool
 
 class AccountRepository(Protocol):
     async def get_customer_by_email(self, email: str) -> Customer | None: ...
+    async def get_customer(self, customer_id: str) -> Customer | None: ...
     async def get_subscription(self, customer_id: str) -> Subscription | None: ...
     async def list_orders(self, customer_id: str) -> list[Order]: ...
     async def get_order(self, order_id: str) -> Order | None: ...
@@ -54,6 +55,9 @@ class InMemoryAccountRepository:
     async def get_customer_by_email(self, email: str) -> Customer | None:
         wanted = _normalise_email(email)
         return next((c for c in self.customers.values() if c.email == wanted), None)
+
+    async def get_customer(self, customer_id: str) -> Customer | None:
+        return self.customers.get(customer_id)
 
     async def get_subscription(self, customer_id: str) -> Subscription | None:
         return self.subscriptions.get(customer_id)
@@ -160,6 +164,12 @@ class PostgresAccountRepository:
     async def get_customer_by_email(self, email: str) -> Customer | None:
         row = await self._one(
             "SELECT id, name, email FROM customers WHERE email = %s", (_normalise_email(email),)
+        )
+        return Customer(**row) if row else None
+
+    async def get_customer(self, customer_id: str) -> Customer | None:
+        row = await self._one(
+            "SELECT id, name, email FROM customers WHERE id = %s", (customer_id,)
         )
         return Customer(**row) if row else None
 
