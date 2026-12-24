@@ -30,6 +30,14 @@ def route(text: str, previous=None) -> str:
         ("I want a refund for NW-1001", "action"),
         ("Please refund my last payment", "action"),
         ("Could you process my money back request", "action"),
+        # How-to questions that mention "my" are still how-to questions.
+        ("How do I cancel my subscription?", "knowledge"),
+        ("Why can't I downgrade my plan?", "knowledge"),
+        ("Where do I find my order ID?", "knowledge"),
+        ("Can I change my plan to yearly?", "knowledge"),
+        # ...unless they name an order or an account.
+        ("How do I get my invoice for NW-1004?", "account"),
+        ("When does my plan renew?", "account"),
     ],
 )
 def test_keyword_router(text, expected):

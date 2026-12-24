@@ -59,6 +59,8 @@ _ACTION = re.compile(
     r"|\brefund (my|me|it|this|that|order|nw-)"
 )
 _FOLLOW_UP_WORDS = 4
+# "How do I cancel my subscription?" asks how something works, not about this account.
+_HOW_TO = re.compile(r"^(how (do|can|would) i|where (do|can) i|why can'?t i|can i|is it possible)\b")
 _ESCALATE = re.compile(
     r"\b(human|real person|speak to (someone|a person)|talk to (someone|a person)|manager|"
     r"lawyer|legal action|sue|chargeback|dispute the charge|hacked|compromised|fraud)\b"
@@ -111,7 +113,9 @@ class KeywordRouter:
     def _route(text: str, previous: Route | None) -> Route:
         if _ACTION.search(text):
             return "action"
-        if _ORDER_ID.search(text) or _EMAIL.search(text) or _ACCOUNT.search(text):
+        if _ORDER_ID.search(text) or _EMAIL.search(text):
+            return "account"
+        if _ACCOUNT.search(text) and not _HOW_TO.search(text):
             return "account"
         # Short follow-ups ("yes please", "go ahead") stay with the previous agent.
         if previous and len(text.split()) <= _FOLLOW_UP_WORDS:
