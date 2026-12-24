@@ -164,3 +164,10 @@ def test_score_lookup():
     report = runner.CaseReport(CASES["kb-001"], runner.RunResult("kb-001"),
                                [Score("relevance", 0.5)])
     assert report.score("relevance") == 0.5 and report.score("faithfulness") is None
+
+
+def test_committed_baseline_covers_every_metric():
+    baselines = json.loads(runner.BASELINE_PATH.read_text())
+    offline = baselines["offline-lexical"]
+    assert set(offline["metrics"]) == set(runner.METRICS)
+    assert offline["errors"] == 0

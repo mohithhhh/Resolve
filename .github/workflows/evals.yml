@@ -1,0 +1,86 @@
+name: Evals
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  # Runs without any API keys: the rule-based offline model and lexical judges score
+  # routing, retrieval, tool calls and approvals. Fails if a metric drops below
+  # evals/baseline.json by more than the tolerance.
+  offline:
+    runs-on: ubuntu-latest
+    steps:
+      # actions/checkout does not support SHA-256 repositories, so check out with git.
+      - name: Check out
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}"
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          git -c http.extraheader="AUTHORIZATION: basic ${auth}" fetch -q --depth 1 origin "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: pip install -r requirements.txt
+      - name: Run offline evals
+        env:
+          PYTHONPATH: backend
+        run: python -m resolve.evals.run --offline --fail-on-regression --summary "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eval-results-offline
+          path: evals/results/latest.json
+
+  # Runs the real model with LLM judges when an ANTHROPIC_API_KEY secret is set (secrets
+  # are not available to pull requests from forks, so this job then skips). Publishes a
+  # LangSmith experiment and Langfuse scores when those keys are set too.
+  model:
+    runs-on: ubuntu-latest
+    env:
+      HAS_MODEL_KEY: ${{ secrets.ANTHROPIC_API_KEY != '' }}
+    steps:
+      - name: Check out
+        if: env.HAS_MODEL_KEY == 'true'
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}"
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          git -c http.extraheader="AUTHORIZATION: basic ${auth}" fetch -q --depth 1 origin "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
+      - uses: actions/setup-python@v5
+        if: env.HAS_MODEL_KEY == 'true'
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - if: env.HAS_MODEL_KEY == 'true'
+        run: pip install -r requirements.txt
+      - name: Run model evals
+        if: env.HAS_MODEL_KEY == 'true'
+        env:
+          PYTHONPATH: backend
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          LLM_MODEL: ${{ vars.LLM_MODEL || 'anthropic:claude-sonnet-5-5' }}
+          LANGSMITH_API_KEY: ${{ secrets.LANGSMITH_API_KEY }}
+          LANGFUSE_PUBLIC_KEY: ${{ secrets.LANGFUSE_PUBLIC_KEY }}
+          LANGFUSE_SECRET_KEY: ${{ secrets.LANGFUSE_SECRET_KEY }}
+          LANGFUSE_HOST: ${{ vars.LANGFUSE_HOST || 'https://cloud.langfuse.com' }}
+        run: |
+          python -m resolve.evals.run --judge llm --langsmith --langfuse \
+            --fail-on-regression --summary "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always() && env.HAS_MODEL_KEY == 'true'
+        with:
+          name: eval-results-model
+          path: evals/results/latest.json
+      - name: Skipped
+        if: env.HAS_MODEL_KEY != 'true'
+        run: echo "No ANTHROPIC_API_KEY secret; model evals skipped." >> "$GITHUB_STEP_SUMMARY"
