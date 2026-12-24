@@ -56,6 +56,12 @@ _FILLER = frozenset({
 })
 
 
+_ABSTAIN = re.compile(
+    r"\b(i don't|i do not) (know|have that information)|\bcouldn't find|\bno information\b",
+    re.IGNORECASE,
+)
+
+
 def _claims(answer: str) -> set[str]:
     return set(keywords(_CITATION.sub(" ", answer))) - _FILLER
 
@@ -70,6 +76,8 @@ class LexicalJudge:
     async def faithfulness(self, case: Case, result: RunResult) -> Score:
         if not _applies(case, result):
             return Score("faithfulness", None)
+        if _ABSTAIN.search(result.answer):
+            return Score("faithfulness", 1.0, "abstained")
         claimed = _claims(result.answer)
         supported = set(keywords(" ".join([*result.contexts, case.question])))
         value = _coverage(claimed, supported)

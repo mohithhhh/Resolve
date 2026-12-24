@@ -46,7 +46,7 @@ Work is split into weeks. Each item is a small, self-contained change.
 - [x] Golden dataset (about 100 questions with expected answers and sources)
 - [x] LLM-as-judge evaluators: faithfulness, relevance, routing accuracy
 - [x] Tool-call correctness evaluator
-- [ ] Eval runner publishing to LangSmith experiments and Langfuse scores
+- [x] Eval runner publishing to LangSmith experiments and Langfuse scores
 - [ ] GitHub Action that runs evals on pull requests and fails on regressions
 - [ ] PII redaction middleware
 - [ ] Prompt-injection detection

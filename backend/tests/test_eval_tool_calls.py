@@ -1,6 +1,10 @@
 from resolve.evals.dataset import Case
 from resolve.evals.result import RunResult
-from resolve.evals.tool_calls import approval_correctness, call_matches, tool_correctness
+from resolve.evals.tool_calls import (
+    approval_correctness,
+    call_matches,
+    tool_correctness,
+)
 
 REFUND = Case(
     id="act-x", category="action", question="Refund NW-1001", route="action", reference="...",
