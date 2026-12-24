@@ -43,7 +43,7 @@ Work is split into weeks. Each item is a small, self-contained change.
 
 ## Week 4: Evals and guardrails
 
-- [ ] Golden dataset (about 100 questions with expected answers and sources)
+- [x] Golden dataset (about 100 questions with expected answers and sources)
 - [ ] LLM-as-judge evaluators: faithfulness, relevance, routing accuracy
 - [ ] Tool-call correctness evaluator
 - [ ] Eval runner publishing to LangSmith experiments and Langfuse scores
