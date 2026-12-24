@@ -54,6 +54,8 @@ START -> supervisor --(triage)--> knowledge_agent | account_agent | action_agent
 api/index.py        Vercel entrypoint (imports the FastAPI app)
 backend/resolve/    FastAPI app, LangGraph graph, tools, observability
 backend/tests/      pytest suite (runs without API keys)
+data/help/          the help-center articles the agent answers from
+evals/              golden dataset and eval baseline
 frontend/           React + TypeScript chat UI
 langgraph.json      LangGraph Studio config
 vercel.json         Vercel build and routing config
@@ -159,7 +161,44 @@ pytest
 ```
 
 The tests use a scripted chat model, so they need no API keys. Set `TEST_DATABASE_URL` to a
-Postgres database to also run the checkpointer test.
+Postgres database to also run the Postgres tests (checkpointer, knowledge base, accounts,
+approvals across restarts and the memory store).
+
+## Evals
+
+`evals/golden.jsonl` has 104 support questions: how-to and policy questions, account
+lookups, refund requests, escalations and questions the help center can't answer. Each one
+lists the expected agent, a reference answer, key facts, the articles to cite, the tool calls
+to make and whether the refund should wait for approval. A test checks the dataset against
+the articles and the refund policy, so it can't drift out of date.
+
+Every case runs in a fresh conversation and gets these scores (0 to 1):
+
+| Metric | What it checks |
+|---|---|
+| routing_accuracy | the supervisor picked the expected agent (or handed off) |
+| tool_correctness | expected tools called with the right arguments; 0 if a forbidden tool ran |
+| approval_correctness | the turn paused for approval exactly when it should |
+| source_hit | an expected help article was retrieved |
+| faithfulness | every claim is supported by what was retrieved or looked up |
+| relevance | the answer addresses the question and agrees with the reference |
+
+```bash
+# No API keys: a rule-based model and word-overlap judges score the plumbing
+PYTHONPATH=backend python -m resolve.evals.run --offline
+
+# The real model, judged by an LLM; publish to LangSmith and Langfuse if keys are set
+PYTHONPATH=backend python -m resolve.evals.run --judge llm --langsmith --langfuse
+```
+
+`--langsmith` uploads the dataset once and records each run as an experiment.
+`--langfuse` traces each case and attaches its scores to the trace. Results go to
+`evals/results/latest.json`.
+
+The **Evals** GitHub Action runs the offline evals on every pull request and fails if a metric
+drops more than 0.03 below `evals/baseline.json`. With an `ANTHROPIC_API_KEY` secret, it also
+runs the model evals. After an intended change in scores, refresh the baseline with
+`--update-baseline` and commit it.
 
 ## License
 
