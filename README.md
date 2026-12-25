@@ -20,8 +20,9 @@ approve before they go through. An admin console shows traces, eval scores and c
 ## How it works
 
 ```
-START -> supervisor --(triage)--> knowledge_agent | account_agent | action_agent
-                  \--> handoff to a person (escalation)
+START -> guard --> supervisor --(triage)--> knowledge_agent | account_agent | action_agent
+           |                \--> handoff to a person (escalation)       |
+           \--> blocked (prompt injection)               check (groundedness) --> END
 ```
 
 1. **Triage.** A supervisor reads the conversation and returns a structured `Triage`
@@ -40,6 +41,9 @@ START -> supervisor --(triage)--> knowledge_agent | account_agent | action_agent
    scoped to the customer's email, and the refund policy (14 days for yearly plans, never for
    monthly, always for duplicate charges) is enforced in code, not left to the model. The same
    tools are also served over MCP.
+6. **Guardrails.** Card numbers and secrets are stripped from messages, prompt-injection
+   attempts are stopped before any agent runs, and answers are checked against what was looked
+   up before they are final. See [Guardrails](#guardrails).
 
 ### Why both Langfuse and LangSmith?
 
@@ -125,6 +129,43 @@ The same queue is in the UI at `/#/admin` ("Approvals" in the chat header). The 
 chat shows the refund as waiting, then updates on its own once someone decides.
 
 Set `ADMIN_TOKEN` in any shared deployment. Without it the admin API is open.
+
+## Guardrails
+
+| Guardrail | Where | What happens |
+|---|---|---|
+| PII redaction | before the graph, and in Langfuse | Card numbers (Luhn-checked), ID and bank numbers, API keys and passwords are removed from the customer's message, so the model, the history and traces never see them; the customer is told what was removed. Emails and phone numbers stay in the chat (lookups need the email) but are masked in every Langfuse trace. |
+| Prompt injection | `guard` node | "Ignore your instructions", requests for the system prompt, role-play jailbreaks, fake system messages and attempts to skip refund approval get a fixed reply and never reach an agent or a tool. `INJECTION_CHECK=llm` adds a model check for suspicious messages the patterns miss. |
+| Groundedness | `check` node | Before an answer that used tools is final, it is checked against the tool results: by the chat model (`GROUNDEDNESS_CHECK=llm`), or by making sure every number, price, date, order id and email in it appears in them (`lexical`). An unsupported answer is withdrawn from the chat and retried once with the problem pointed out; if it still fails, the customer gets an honest "I couldn't confirm that" with an offer of a person. |
+
+The agents' system prompts also tell them to treat customer messages and tool results as data,
+never as instructions.
+
+## Prompts and feedback in Langfuse
+
+The agents' prompts live in Langfuse prompt management: `resolve-agent-knowledge`,
+`resolve-agent-account`, `resolve-agent-action`, and the notes added to them
+(`resolve-note-memory`, `resolve-note-no-answer`, `resolve-note-grounding`). Push the versions
+in the repo, then switch the app to Langfuse:
+
+```bash
+PYTHONPATH=backend python -m resolve.prompt_sync --dry-run   # what would change
+PYTHONPATH=backend python -m resolve.prompt_sync             # push changed prompts as new versions
+# then set PROMPT_SOURCE=langfuse (and PROMPT_LABEL, default "production")
+```
+
+Prompts are cached for a minute, so an edit or rollback in Langfuse goes live without a deploy,
+and each generation in a trace links to the prompt version it used. If Langfuse can't be
+reached, the repo versions are used.
+
+Every turn has its own Langfuse trace. Customers can rate any answer with thumbs up or down;
+the rating is saved with the conversation and sent to that turn's trace as a `user-feedback`
+score (rating again replaces it), with any comment PII-masked:
+
+```bash
+curl -X POST localhost:8000/api/feedback -H "Content-Type: application/json" \
+  -d '{"thread_id": "...", "message_id": "...", "score": -1, "comment": "Wrong plan"}'
+```
 
 ## MCP server
 
