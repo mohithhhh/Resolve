@@ -44,6 +44,11 @@ class Settings(BaseSettings):
     langfuse_public_key: str | None = None
     langfuse_secret_key: str | None = None
 
+    # Where the agents' prompts come from: the versions in the repo (local), or Langfuse
+    # prompt management (langfuse), using the prompts with this label.
+    prompt_source: Literal["local", "langfuse"] = "local"
+    prompt_label: str = "production"
+
     # Protects the admin API (refund approvals). Empty = open, for local development only.
     admin_token: str | None = None
 

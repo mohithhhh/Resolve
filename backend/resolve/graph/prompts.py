@@ -1,3 +1,22 @@
+"""The agents' prompts, managed in Langfuse with the versions in this file as the fallback.
+
+With PROMPT_SOURCE=langfuse (and Langfuse keys), each agent loads its prompt from Langfuse
+prompt management by name and label, so prompts can be edited and rolled back without a
+deploy, and every generation in a trace is linked to the prompt version it used. Prompts
+are cached for a minute. If Langfuse is off or can't be reached, the repo versions are used.
+"""
+
+import logging
+import re
+from dataclasses import dataclass
+from typing import Any
+
+from resolve.config import get_settings
+
+logger = logging.getLogger(__name__)
+
+PROMPT_CACHE_SECONDS = 60
+
 BASE_PROMPT = """You are Resolve, the support assistant for Northwind Cloud, a project-management \
 SaaS company.
 
@@ -42,7 +61,7 @@ you don't have that information, and offer to hand the conversation to a human a
 
 
 GROUNDING_NOTE = """
-Your previous draft of this answer said things the tool results don't support: {unsupported}. \
+Your previous draft of this answer said things the tool results don't support: {{unsupported}}. \
 Answer again using only facts from the tool results. If they don't cover something, say you \
 don't have that information rather than guessing.
 """
@@ -55,10 +74,82 @@ UNGROUNDED_MESSAGE = (
 
 MEMORY_NOTE = """
 What you remember about this customer from earlier conversations:
-{memory}
+{{memory}}
 Use the account email above for account lookups unless the customer gives a different one. \
 Don't repeat this list back to them; it may be out of date, and they can correct it.
 """
+
+
+# The prompts kept in Langfuse prompt management, by name. These texts are the versions in
+# the repo: `python -m resolve.prompt_sync` pushes them to Langfuse, and they are the fallback
+# whenever Langfuse is off or can't be reached. Variables use Langfuse's {{name}} syntax.
+LOCAL_PROMPTS: dict[str, str] = {
+    **{f"resolve-agent-{route}": BASE_PROMPT + role for route, role in AGENT_PROMPTS.items()},
+    "resolve-note-memory": MEMORY_NOTE,
+    "resolve-note-no-answer": NO_ANSWER_NOTE,
+    "resolve-note-grounding": GROUNDING_NOTE,
+}
+
+
+@dataclass(frozen=True)
+class LoadedPrompt:
+    name: str
+    template: str
+    # The Langfuse prompt it came from (None for the repo version); linked to the generation.
+    client: Any = None
+
+    @property
+    def version(self) -> int | None:
+        return getattr(self.client, "version", None)
+
+    def compile(self, **variables: Any) -> str:
+        return compile_template(self.template, **variables)
+
+
+def compile_template(template: str, **variables: Any) -> str:
+    """Fill {{name}} placeholders, leaving unknown ones as they are."""
+    return re.sub(
+        r"\{\{\s*(\w+)\s*\}\}",
+        lambda m: str(variables[m.group(1)]) if m.group(1) in variables else m.group(0),
+        template,
+    )
+
+
+def load_prompt(name: str) -> LoadedPrompt:
+    """The prompt from Langfuse (label PROMPT_LABEL) when PROMPT_SOURCE=langfuse, else the repo's."""
+    local = LoadedPrompt(name, LOCAL_PROMPTS[name])
+    settings = get_settings()
+    if settings.prompt_source != "langfuse" or not settings.langfuse_enabled:
+        return local
+    try:
+        from resolve.observability import langfuse_client
+
+        prompt = langfuse_client().get_prompt(
+            name, label=settings.prompt_label, type="text",
+            cache_ttl_seconds=PROMPT_CACHE_SECONDS, fallback=LOCAL_PROMPTS[name],
+        )
+    except Exception:  # a prompt service outage must not take the agent down
+        logger.exception("Could not load prompt %s from Langfuse; using the repo version", name)
+        return local
+    if getattr(prompt, "is_fallback", False):
+        return local
+    return LoadedPrompt(name, prompt.prompt, prompt)
+
+
+def agent_prompt(
+    route: str = "knowledge", knowledge: str = "none", memory: str = "",
+    unsupported: list[str] | None = None,
+) -> LoadedPrompt:
+    """The agent's prompt, with this step's notes added. Its client is the agent prompt."""
+    base = load_prompt(f"resolve-agent-{route if route in AGENT_PROMPTS else 'knowledge'}")
+    text = base.template
+    if memory:
+        text += load_prompt("resolve-note-memory").compile(memory=memory)
+    if knowledge == "not_found":
+        text += load_prompt("resolve-note-no-answer").template
+    if unsupported:
+        text += load_prompt("resolve-note-grounding").compile(unsupported="; ".join(unsupported))
+    return LoadedPrompt(base.name, text, base.client)
 
 
 def system_prompt(
@@ -66,17 +157,7 @@ def system_prompt(
     unsupported: list[str] | None = None,
 ) -> str:
     """The system prompt for an agent at this step of the turn."""
-    prompt = BASE_PROMPT + AGENT_PROMPTS.get(route, AGENT_PROMPTS["knowledge"])
-    if memory:
-        prompt += MEMORY_NOTE.format(memory=memory)
-    if knowledge == "not_found":
-        prompt += NO_ANSWER_NOTE
-    if unsupported:
-        prompt += GROUNDING_NOTE.format(unsupported="; ".join(unsupported))
-    return prompt
-
-
-SYSTEM_PROMPT = system_prompt()
+    return agent_prompt(route, knowledge, memory, unsupported).template
 
 BLOCKED_MESSAGE = (
     "I can't help with that. I'm Resolve, Northwind Cloud's support assistant: I can answer "

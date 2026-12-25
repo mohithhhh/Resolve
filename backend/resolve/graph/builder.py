@@ -64,7 +64,7 @@ from resolve.graph.prompts import (
     BLOCKED_MESSAGE,
     HANDOFF_MESSAGE,
     UNGROUNDED_MESSAGE,
-    system_prompt,
+    agent_prompt,
 )
 from resolve.guardrails.groundedness import GroundednessChecker, default_groundedness_checker
 from resolve.guardrails.injection import InjectionDetector, default_injection_detector
@@ -233,12 +233,14 @@ def build_graph(
         model_with_tools = model.bind_tools(agent_tools[route])
 
         async def agent(state: AgentState) -> dict:
-            prompt = system_prompt(
+            prompt = agent_prompt(
                 route, state.get("knowledge", "none"), state.get("memory", ""),
                 state.get("unsupported"),
             )
-            messages = [SystemMessage(prompt), *state["messages"]]
-            response = await model_with_tools.ainvoke(messages)
+            messages = [SystemMessage(prompt.template), *state["messages"]]
+            # Links the generation to the Langfuse prompt version it used.
+            config = {"metadata": {"langfuse_prompt": prompt.client}} if prompt.client else None
+            response = await model_with_tools.ainvoke(messages, config)
             update: dict[str, Any] = {"messages": [response]}
             sources = state.get("sources") or []
             if sources and not response.tool_calls:
