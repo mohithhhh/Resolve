@@ -1,6 +1,6 @@
 import { readEvents } from './sse'
 import { currentUserId } from './thread'
-import type { ChatMessage, PendingApproval, StreamEvent, ThreadData } from './types'
+import type { ChatMessage, PendingApproval, Rating, StreamEvent, ThreadData } from './types'
 
 /** The `detail` of a FastAPI error response, or a generic message. */
 export async function errorMessage(response: Response, fallback: string): Promise<string> {
@@ -34,13 +34,27 @@ export async function fetchThread(threadId: string): Promise<ThreadData> {
   const response = await fetch(`/api/threads/${threadId}`)
   if (!response.ok) throw new Error(`Could not load conversation (${response.status})`)
   const body: {
-    messages: Omit<ChatMessage, 'id'>[]
+    messages: (Omit<ChatMessage, 'id'> & { id: string | null })[]
     pending_approval: PendingApproval | null
   } = await response.json()
   return {
-    messages: body.messages.map((m) => ({ ...m, id: crypto.randomUUID() })),
+    messages: body.messages.map((m) => ({ ...m, id: m.id ?? crypto.randomUUID() })),
     pendingApproval: body.pending_approval,
   }
+}
+
+/** Rate an answer. The rating is attached to the answer's trace in Langfuse. */
+export async function sendFeedback(
+  threadId: string,
+  messageId: string,
+  score: Rating,
+): Promise<void> {
+  const response = await fetch('/api/feedback', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ thread_id: threadId, message_id: messageId, score }),
+  })
+  if (!response.ok) throw new Error(await errorMessage(response, 'Could not save your rating'))
 }
 
 /** Delete what Resolve remembers about this browser's customer. */

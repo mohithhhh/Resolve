@@ -52,7 +52,7 @@ Work is split into weeks. Each item is a small, self-contained change.
 - [x] Prompt-injection detection
 - [x] Groundedness check before sending answers
 - [x] Prompts moved to Langfuse prompt management
-- [ ] Thumbs up/down in the UI recorded as Langfuse scores
+- [x] Thumbs up/down in the UI recorded as Langfuse scores
 
 ## Week 5: Polish
 

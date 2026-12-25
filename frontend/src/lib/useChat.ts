@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { fetchThread, forgetMe, streamChat } from './api'
+import { fetchThread, forgetMe, sendFeedback, streamChat } from './api'
 import { currentThreadId, startNewThread } from './thread'
-import type { ChatMessage, PendingApproval, Triage } from './types'
+import type { ChatMessage, PendingApproval, Rating, Triage } from './types'
 
 const APPROVAL_POLL_MS = 4000
 
@@ -133,6 +133,12 @@ export function useChat() {
             setMessages((prev) =>
               prev.map((m) => (m.id === assistantId ? { ...m, sources: data.sources } : m)),
             )
+          } else if (event === 'done' && data.message_id) {
+            // The answer's id on the server: needed to rate it.
+            const serverId = data.message_id
+            setMessages((prev) =>
+              prev.map((m) => (m.id === assistantId ? { ...m, id: serverId, rateable: true } : m)),
+            )
           } else if (event === 'error') {
             setError(data.message)
           }
@@ -148,6 +154,22 @@ export function useChat() {
       }
     },
     [streaming, pendingApproval, threadId],
+  )
+
+  const rate = useCallback(
+    async (messageId: string, score: Rating) => {
+      const setRating = (feedback: Rating | null | undefined) =>
+        setMessages((prev) => prev.map((m) => (m.id === messageId ? { ...m, feedback } : m)))
+      const previous = messages.find((m) => m.id === messageId)?.feedback
+      setRating(score)
+      try {
+        await sendFeedback(threadId, messageId, score)
+      } catch (err) {
+        setRating(previous)
+        setError(err instanceof Error ? err.message : 'Could not save your rating.')
+      }
+    },
+    [messages, threadId],
   )
 
   const newConversation = useCallback(() => {
@@ -178,6 +200,7 @@ export function useChat() {
     pendingApproval,
     notice,
     send,
+    rate,
     newConversation,
     forget,
   }

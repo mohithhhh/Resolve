@@ -1,5 +1,8 @@
 export type Role = 'user' | 'assistant' | 'tool'
 
+/** A customer's rating of an answer: thumbs up (1) or down (-1). */
+export type Rating = 1 | -1
+
 /** A help-center article an answer cites as [number]. */
 export interface Source {
   number: number
@@ -16,6 +19,9 @@ export interface ChatMessage {
   name?: string | null
   /** Articles an assistant answer cites. */
   sources?: Source[]
+  /** Whether the answer can be rated, and the customer's rating. */
+  rateable?: boolean
+  feedback?: Rating | null
 }
 
 /** A refund the conversation is paused on until the billing team decides. */
@@ -53,4 +59,4 @@ export type StreamEvent =
   | { event: 'retract'; data: { unsupported: string[] } }
   | { event: 'redacted'; data: { kinds: string[]; message: string } }
   | { event: 'error'; data: { message: string } }
-  | { event: 'done'; data: Record<string, never> }
+  | { event: 'done'; data: { message_id?: string } }

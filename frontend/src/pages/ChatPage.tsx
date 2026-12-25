@@ -21,6 +21,7 @@ export function ChatPage() {
     pendingApproval,
     notice,
     send,
+    rate,
     newConversation,
     forget,
   } = useChat()
@@ -82,7 +83,7 @@ export function ChatPage() {
           </div>
         )}
         {messages.map((m) => (
-          <MessageBubble key={m.id} message={m} />
+          <MessageBubble key={m.id} message={m} onRate={rate} />
         ))}
         {triage && <TriageBanner triage={triage} />}
         {pendingApproval && <ApprovalNotice approval={pendingApproval} />}
