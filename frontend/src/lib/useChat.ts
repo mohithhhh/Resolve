@@ -17,6 +17,22 @@ export function toolLabel(name: string): string {
   return TOOL_LABELS[name] ?? `Using ${name}`
 }
 
+const REDACTED_LABELS: Record<string, string> = {
+  card: 'a card number',
+  ssn: 'an ID number',
+  iban: 'a bank account number',
+  secret: 'an API key',
+  password: 'a password',
+}
+
+/** Tells the customer what was taken out of their message before it was sent. */
+export function redactionNotice(kinds: string[]): string {
+  const labels = kinds.map((kind) => REDACTED_LABELS[kind] ?? 'sensitive details')
+  const list =
+    labels.length > 1 ? `${labels.slice(0, -1).join(', ')} and ${labels.at(-1)}` : labels[0]
+  return `For your safety, we removed ${list} from your message. Our support team never needs it.`
+}
+
 export function useChat() {
   const [threadId, setThreadId] = useState(currentThreadId)
   const [messages, setMessages] = useState<ChatMessage[]>([])
@@ -65,10 +81,12 @@ export function useChat() {
       if (!message || streaming || pendingApproval) return
 
       const assistantId = crypto.randomUUID()
+      const userId = crypto.randomUUID()
       setError(null)
       setNotice(null)
+      setTriage(null)
       setStreaming(true)
-      setMessages((prev) => [...prev, { id: crypto.randomUUID(), role: 'user', content: message }])
+      setMessages((prev) => [...prev, { id: userId, role: 'user', content: message }])
 
       const appendToAssistant = (piece: string) =>
         setMessages((prev) => {
@@ -86,6 +104,11 @@ export function useChat() {
           if (event === 'token') {
             setActivity(null)
             appendToAssistant(data.text)
+          } else if (event === 'redacted') {
+            setMessages((prev) =>
+              prev.map((m) => (m.id === userId ? { ...m, content: data.message } : m)),
+            )
+            setNotice(redactionNotice(data.kinds))
           } else if (event === 'retract') {
             // The answer failed the groundedness check; a checked one is streamed next.
             setMessages((prev) => prev.filter((m) => m.id !== assistantId))

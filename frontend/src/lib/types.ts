@@ -51,5 +51,6 @@ export type StreamEvent =
   | { event: 'sources'; data: { sources: Source[] } }
   | { event: 'approval'; data: PendingApproval }
   | { event: 'retract'; data: { unsupported: string[] } }
+  | { event: 'redacted'; data: { kinds: string[]; message: string } }
   | { event: 'error'; data: { message: string } }
   | { event: 'done'; data: Record<string, never> }
