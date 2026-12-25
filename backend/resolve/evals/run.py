@@ -155,9 +155,9 @@ class LangfuseScores:
     """Gives each case its own Langfuse trace and attaches the case's scores to it."""
 
     def __init__(self, run_name: str) -> None:
-        from langfuse import get_client
+        from resolve.observability import langfuse_client
 
-        self.client = get_client()
+        self.client = langfuse_client()
         self.run_name = run_name
         self.trace_ids: dict[str, str] = {}
 

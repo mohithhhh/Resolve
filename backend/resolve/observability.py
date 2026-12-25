@@ -1,12 +1,14 @@
 """Tracing setup.
 
 - Langfuse: production traces, cost and user feedback. Attached as a LangChain callback.
+  Emails, phone numbers and secrets are masked before traces leave the process.
 - LangSmith: development tracing. Turned on by the `LANGSMITH_TRACING` and
   `LANGSMITH_API_KEY` environment variables; LangChain picks them up on its own.
 """
 
 import logging
 import os
+from functools import lru_cache
 from typing import Any
 
 from langchain_core.callbacks import BaseCallbackHandler
@@ -16,13 +18,29 @@ from resolve.config import get_settings
 logger = logging.getLogger(__name__)
 
 
+@lru_cache
+def langfuse_client() -> Any:
+    """The process-wide Langfuse client, set up to mask PII. Needs Langfuse keys."""
+    from langfuse import Langfuse
+
+    from resolve.guardrails.pii import mask_trace
+
+    settings = get_settings()
+    return Langfuse(
+        public_key=settings.langfuse_public_key,
+        secret_key=settings.langfuse_secret_key,
+        mask=mask_trace,
+    )
+
+
 def langfuse_callbacks() -> list[BaseCallbackHandler]:
     """Return the Langfuse callback handler when Langfuse keys are configured."""
     if not get_settings().langfuse_enabled:
         return []
     from langfuse.langchain import CallbackHandler
 
-    return [CallbackHandler()]
+    langfuse_client()  # registers the masking client the handler then uses
+    return [CallbackHandler(public_key=get_settings().langfuse_public_key)]
 
 
 def run_config(thread_id: str, user_id: str | None = None) -> dict[str, Any]:
@@ -43,9 +61,7 @@ def flush_traces() -> None:
     if not get_settings().langfuse_enabled:
         return
     try:
-        from langfuse import get_client
-
-        get_client().flush()
+        langfuse_client().flush()
     except Exception:  # tracing must never break a request
         logger.exception("Failed to flush Langfuse traces")
 

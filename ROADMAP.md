@@ -48,7 +48,7 @@ Work is split into weeks. Each item is a small, self-contained change.
 - [x] Tool-call correctness evaluator
 - [x] Eval runner publishing to LangSmith experiments and Langfuse scores
 - [x] GitHub Action that runs evals on pull requests and fails on regressions
-- [ ] PII redaction middleware
+- [x] PII redaction middleware
 - [ ] Prompt-injection detection
 - [ ] Groundedness check before sending answers
 - [ ] Prompts moved to Langfuse prompt management

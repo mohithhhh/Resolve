@@ -11,6 +11,7 @@ Stream events:
     route        {"agent": "knowledge" | "account" | "action"}  the agent handling this turn
     sources      {"sources": [{number, title, section, source}]}  articles the answer cites
     approval     {"refund_id", "order_id", "amount", "reason", ...}  the turn paused for approval
+    redacted     {"kinds": [...], "message": "..."}   sensitive data was removed from the message
     error        {"message": "..."}
     done         {}
 """
@@ -28,6 +29,7 @@ from pydantic import BaseModel, Field
 
 from resolve.agent import get_agent
 from resolve.graph.builder import AGENT_NODES
+from resolve.guardrails.pii import redact_sensitive
 from resolve.observability import flush_traces, run_config
 
 logger = logging.getLogger(__name__)
@@ -87,9 +89,13 @@ def _sse(event: str, data: dict[str, Any]) -> str:
 
 async def _stream_turn(agent: CompiledStateGraph, request: ChatRequest) -> AsyncIterator[str]:
     config = run_config(request.thread_id, request.user_id)
+    # Card numbers, passwords and the like never reach the model, the history or a trace.
+    redaction = redact_sensitive(request.message)
+    if redaction.changed:
+        yield _sse("redacted", {"kinds": list(redaction.kinds), "message": redaction.text})
     try:
         async for mode, payload in agent.astream(
-            {"messages": [HumanMessage(request.message)]},
+            {"messages": [HumanMessage(redaction.text)]},
             config,
             stream_mode=["messages", "updates"],
         ):
