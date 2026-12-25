@@ -12,6 +12,7 @@ Stream events:
     sources      {"sources": [{number, title, section, source}]}  articles the answer cites
     approval     {"refund_id", "order_id", "amount", "reason", ...}  the turn paused for approval
     redacted     {"kinds": [...], "message": "..."}   sensitive data was removed from the message
+    guardrail    {"type": "prompt_injection", "reason": "..."}  the message was not answered
     error        {"message": "..."}
     done         {}
 """
@@ -107,6 +108,8 @@ async def _stream_turn(agent: CompiledStateGraph, request: ChatRequest) -> Async
                     if node == "__interrupt__":
                         continue
                     update = update or {}
+                    if node == "guard" and update.get("guardrail"):
+                        yield _sse("guardrail", update["guardrail"])
                     if node == "supervisor" and update.get("triage"):
                         yield _sse("triage", update["triage"])
                         if not update.get("escalated"):
@@ -119,7 +122,8 @@ async def _stream_turn(agent: CompiledStateGraph, request: ChatRequest) -> Async
             node = metadata.get("langgraph_node")
             # Streaming models send AIMessageChunks; others send one whole AIMessage.
             # Text comes only from the agents; `rewrite` adds retried searches.
-            if isinstance(chunk, AIMessage) and node in (*AGENT_NODES, "rewrite", "handoff"):
+            if isinstance(chunk, AIMessage) and node in (*AGENT_NODES, "rewrite", "handoff",
+                                                         "blocked"):
                 text = str(chunk.text)
                 if text and node != "rewrite":
                     yield _sse("token", {"text": text})

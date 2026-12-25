@@ -1,7 +1,8 @@
 r"""The Resolve agent graph.
 
-    START -> start_turn -> supervisor --> knowledge_agent / account_agent / action_agent
-                                     \--> handoff (escalated to a human) --> remember
+    START -> start_turn -> guard -> supervisor --> knowledge_agent / account_agent / action_agent
+                             |                \--> handoff (escalated to a human) --> remember
+                             \--> blocked (prompt injection) --> remember
 
     <name>_agent --(tool calls?)--> <name>_tools --> <name>_agent ... --> remember --> END
                                          |
@@ -12,7 +13,8 @@ r"""The Resolve agent graph.
     action_agent --(tool calls?)--> review --> action_tools
                                           \--> approval (paused until a person decides)
 
-The supervisor picks one agent per turn. Each agent has its own prompt and tools, and its
+`guard` screens the customer's message for prompt injection; a flagged message gets a fixed
+reply from `blocked` and never reaches an agent or a tool. The supervisor picks one agent per turn. Each agent has its own prompt and tools, and its
 own tool node, so it can only run the tools it was given. Every help-center search is
 graded; weak results trigger a rewritten search, up to MAX_QUERY_REWRITES times per turn.
 
@@ -44,7 +46,8 @@ from resolve.graph.knowledge import (
     cited_sources,
     make_search_tool,
 )
-from resolve.graph.prompts import HANDOFF_MESSAGE, system_prompt
+from resolve.graph.prompts import BLOCKED_MESSAGE, HANDOFF_MESSAGE, system_prompt
+from resolve.guardrails.injection import InjectionDetector, default_injection_detector
 from resolve.graph.routing import ROUTES, Route, Router, default_router
 from resolve.graph.account_tools import (
     ACTION_TOOL_NAMES,
@@ -77,6 +80,8 @@ class AgentState(MessagesState):
     # The supervisor's triage of the latest message (intent, sentiment, escalation).
     triage: dict[str, Any]
     escalated: bool
+    # Set when a guardrail stopped the turn, e.g. {"type": "prompt_injection", "reason": ...}.
+    guardrail: dict[str, Any] | None
     # Long-term memory: who the customer is (from the run config) and what we remember.
     user_id: str | None
     memory: str
@@ -139,8 +144,10 @@ def build_graph(
     grader: DocumentGrader | None = None,
     rewriter: QueryRewriter | None = None,
     store: BaseStore | None = None,
+    injection_detector: InjectionDetector | None = None,
 ) -> CompiledStateGraph:
     router = router or default_router(model)
+    injection_detector = injection_detector or default_injection_detector(model)
     if grader is None or rewriter is None:
         default_grader, default_rewriter = default_grading(model)
         grader = grader or default_grader
@@ -157,7 +164,9 @@ def build_graph(
     }
 
     async def start_turn(state: AgentState, config: RunnableConfig) -> dict:
-        update: dict[str, Any] = {"search_attempts": 0, "knowledge": "none", "sources": []}
+        update: dict[str, Any] = {
+            "search_attempts": 0, "knowledge": "none", "sources": [], "guardrail": None
+        }
         user_id = (config.get("configurable") or {}).get("user_id")
         update["user_id"] = user_id
         update["memory"] = ""
@@ -172,6 +181,16 @@ def build_graph(
             intent = (state.get("triage") or {}).get("intent", "other")
             await customer_memory.remember_turn(store, user_id, turn, question, intent)
         return {}
+
+    async def guard(state: AgentState) -> Command:
+        check = await injection_detector.check(_latest_question(state["messages"]))
+        if check.flagged:
+            guardrail = {"type": "prompt_injection", "reason": check.reason}
+            return Command(goto="blocked", update={"guardrail": guardrail})
+        return Command(goto="supervisor")
+
+    async def blocked(state: AgentState) -> dict:
+        return {"messages": [AIMessage(content=BLOCKED_MESSAGE)]}
 
     async def supervisor(state: AgentState) -> Command:
         triage = await router.triage(state["messages"], state.get("route"))
@@ -298,6 +317,9 @@ def build_graph(
 
     builder = StateGraph(AgentState)
     builder.add_node("start_turn", start_turn)
+    builder.add_node("guard", guard, destinations=("supervisor", "blocked"))
+    builder.add_node("blocked", blocked)
+    builder.add_edge("blocked", "remember")
     builder.add_node("supervisor", supervisor, destinations=(*AGENT_NODES, "handoff"))
     builder.add_node("handoff", handoff)
     builder.add_edge("handoff", "remember")
@@ -322,7 +344,7 @@ def build_graph(
     builder.add_node("rewrite", rewrite, destinations=tuple(f"{r}_tools" for r in ROUTES))
 
     builder.add_edge(START, "start_turn")
-    builder.add_edge("start_turn", "supervisor")
+    builder.add_edge("start_turn", "guard")
 
     return builder.compile(checkpointer=checkpointer, store=store)
 

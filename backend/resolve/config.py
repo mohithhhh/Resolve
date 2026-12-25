@@ -33,6 +33,10 @@ class Settings(BaseSettings):
     # How retrieved documents are graded and weak queries rewritten.
     rag_grading: Literal["llm", "lexical"] = "llm"
 
+    # Prompt-injection screening of customer messages: patterns only (keyword), patterns
+    # plus a model check of suspicious messages (llm), or none (off).
+    injection_check: Literal["keyword", "llm", "off"] = "keyword"
+
     langfuse_public_key: str | None = None
     langfuse_secret_key: str | None = None
 
