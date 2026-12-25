@@ -41,6 +41,18 @@ you don't have that information, and offer to hand the conversation to a human a
 """
 
 
+GROUNDING_NOTE = """
+Your previous draft of this answer said things the tool results don't support: {unsupported}. \
+Answer again using only facts from the tool results. If they don't cover something, say you \
+don't have that information rather than guessing.
+"""
+
+UNGROUNDED_MESSAGE = (
+    "I couldn't confirm an answer to that from our help center or your account, and I'd rather "
+    "not guess. Would you like me to pass this conversation to a person on our support team?"
+)
+
+
 MEMORY_NOTE = """
 What you remember about this customer from earlier conversations:
 {memory}
@@ -49,13 +61,18 @@ Don't repeat this list back to them; it may be out of date, and they can correct
 """
 
 
-def system_prompt(route: str = "knowledge", knowledge: str = "none", memory: str = "") -> str:
+def system_prompt(
+    route: str = "knowledge", knowledge: str = "none", memory: str = "",
+    unsupported: list[str] | None = None,
+) -> str:
     """The system prompt for an agent at this step of the turn."""
     prompt = BASE_PROMPT + AGENT_PROMPTS.get(route, AGENT_PROMPTS["knowledge"])
     if memory:
         prompt += MEMORY_NOTE.format(memory=memory)
     if knowledge == "not_found":
         prompt += NO_ANSWER_NOTE
+    if unsupported:
+        prompt += GROUNDING_NOTE.format(unsupported="; ".join(unsupported))
     return prompt
 
 

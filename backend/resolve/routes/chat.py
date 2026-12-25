@@ -13,6 +13,7 @@ Stream events:
     approval     {"refund_id", "order_id", "amount", "reason", ...}  the turn paused for approval
     redacted     {"kinds": [...], "message": "..."}   sensitive data was removed from the message
     guardrail    {"type": "prompt_injection", "reason": "..."}  the message was not answered
+    retract      {"unsupported": [...]}  drop the answer streamed so far; a checked one follows
     error        {"message": "..."}
     done         {}
 """
@@ -110,6 +111,12 @@ async def _stream_turn(agent: CompiledStateGraph, request: ChatRequest) -> Async
                     update = update or {}
                     if node == "guard" and update.get("guardrail"):
                         yield _sse("guardrail", update["guardrail"])
+                    if node == "check" and update.get("guardrail"):
+                        yield _sse("retract", {"unsupported": update["guardrail"]["unsupported"]})
+                        # The safe reply, if the retry failed too: sent after the retraction.
+                        for message in update.get("messages") or []:
+                            if isinstance(message, AIMessage) and message.text:
+                                yield _sse("token", {"text": str(message.text)})
                     if node == "supervisor" and update.get("triage"):
                         yield _sse("triage", update["triage"])
                         if not update.get("escalated"):

@@ -50,5 +50,6 @@ export type StreamEvent =
   | { event: 'route'; data: { agent: Route } }
   | { event: 'sources'; data: { sources: Source[] } }
   | { event: 'approval'; data: PendingApproval }
+  | { event: 'retract'; data: { unsupported: string[] } }
   | { event: 'error'; data: { message: string } }
   | { event: 'done'; data: Record<string, never> }

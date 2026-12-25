@@ -37,6 +37,10 @@ class Settings(BaseSettings):
     # plus a model check of suspicious messages (llm), or none (off).
     injection_check: Literal["keyword", "llm", "off"] = "keyword"
 
+    # Check answers against what the agent looked up before sending them: with the chat
+    # model (llm), by matching numbers, ids and emails (lexical), or not at all (off).
+    groundedness_check: Literal["llm", "lexical", "off"] = "llm"
+
     langfuse_public_key: str | None = None
     langfuse_secret_key: str | None = None
 

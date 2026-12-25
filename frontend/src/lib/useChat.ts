@@ -86,6 +86,10 @@ export function useChat() {
           if (event === 'token') {
             setActivity(null)
             appendToAssistant(data.text)
+          } else if (event === 'retract') {
+            // The answer failed the groundedness check; a checked one is streamed next.
+            setMessages((prev) => prev.filter((m) => m.id !== assistantId))
+            setActivity('Double-checking the answer')
           } else if (event === 'approval') {
             setPendingApproval(data)
           } else if (event === 'triage') {

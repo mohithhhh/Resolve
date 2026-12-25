@@ -41,6 +41,7 @@ def _offline_settings(monkeypatch: pytest.MonkeyPatch):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("RAG_GRADING", "lexical")
     monkeypatch.setenv("TRIAGE", "keyword")
+    monkeypatch.setenv("GROUNDEDNESS_CHECK", "lexical")
     get_settings.cache_clear()
     yield
     get_settings.cache_clear()

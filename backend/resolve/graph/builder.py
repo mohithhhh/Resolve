@@ -13,10 +13,17 @@ r"""The Resolve agent graph.
     action_agent --(tool calls?)--> review --> action_tools
                                           \--> approval (paused until a person decides)
 
+    <name>_agent --(final answer)--> check --(grounded)--> remember
+                                       \--(unsupported claims)--> <name>_agent (retry once)
+
 `guard` screens the customer's message for prompt injection; a flagged message gets a fixed
 reply from `blocked` and never reaches an agent or a tool. The supervisor picks one agent per turn. Each agent has its own prompt and tools, and its
 own tool node, so it can only run the tools it was given. Every help-center search is
 graded; weak results trigger a rewritten search, up to MAX_QUERY_REWRITES times per turn.
+
+Before an answer that used tools is final, `check` makes sure the tool results support it.
+If not, the draft is removed and the agent tries once more with the unsupported claims
+pointed out; if the retry fails too, the customer gets a safe reply offering a person.
 
 Refunds over $50 stop at `approval`: `review` saves a pending refund, and the graph pauses with
 `interrupt()`. A person approves or rejects it through the approval API, which resumes
@@ -30,7 +37,14 @@ from typing import Annotated, Any, Literal
 from uuid import uuid4
 
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.messages import (
+    AIMessage,
+    BaseMessage,
+    HumanMessage,
+    RemoveMessage,
+    SystemMessage,
+    ToolMessage,
+)
 from langchain_core.tools import BaseTool
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, MessagesState, StateGraph
@@ -46,7 +60,13 @@ from resolve.graph.knowledge import (
     cited_sources,
     make_search_tool,
 )
-from resolve.graph.prompts import BLOCKED_MESSAGE, HANDOFF_MESSAGE, system_prompt
+from resolve.graph.prompts import (
+    BLOCKED_MESSAGE,
+    HANDOFF_MESSAGE,
+    UNGROUNDED_MESSAGE,
+    system_prompt,
+)
+from resolve.guardrails.groundedness import GroundednessChecker, default_groundedness_checker
 from resolve.guardrails.injection import InjectionDetector, default_injection_detector
 from resolve.graph.routing import ROUTES, Route, Router, default_router
 from resolve.graph.account_tools import (
@@ -63,6 +83,7 @@ from resolve.accounts.repository import get_account_repository
 from resolve.rag.retriever import get_retriever
 
 MAX_QUERY_REWRITES = 2
+MAX_GROUNDING_RETRIES = 1
 AGENT_NODES = tuple(f"{r}_agent" for r in ROUTES)
 
 
@@ -82,6 +103,9 @@ class AgentState(MessagesState):
     escalated: bool
     # Set when a guardrail stopped the turn, e.g. {"type": "prompt_injection", "reason": ...}.
     guardrail: dict[str, Any] | None
+    # Groundedness retries this turn, and the claims the last draft couldn't support.
+    grounding_attempts: int
+    unsupported: list[str]
     # Long-term memory: who the customer is (from the run config) and what we remember.
     user_id: str | None
     memory: str
@@ -145,9 +169,11 @@ def build_graph(
     rewriter: QueryRewriter | None = None,
     store: BaseStore | None = None,
     injection_detector: InjectionDetector | None = None,
+    groundedness_checker: GroundednessChecker | None = None,
 ) -> CompiledStateGraph:
     router = router or default_router(model)
     injection_detector = injection_detector or default_injection_detector(model)
+    groundedness_checker = groundedness_checker or default_groundedness_checker(model)
     if grader is None or rewriter is None:
         default_grader, default_rewriter = default_grading(model)
         grader = grader or default_grader
@@ -165,7 +191,8 @@ def build_graph(
 
     async def start_turn(state: AgentState, config: RunnableConfig) -> dict:
         update: dict[str, Any] = {
-            "search_attempts": 0, "knowledge": "none", "sources": [], "guardrail": None
+            "search_attempts": 0, "knowledge": "none", "sources": [], "guardrail": None,
+            "grounding_attempts": 0, "unsupported": [],
         }
         user_id = (config.get("configurable") or {}).get("user_id")
         update["user_id"] = user_id
@@ -207,7 +234,8 @@ def build_graph(
 
         async def agent(state: AgentState) -> dict:
             prompt = system_prompt(
-                route, state.get("knowledge", "none"), state.get("memory", "")
+                route, state.get("knowledge", "none"), state.get("memory", ""),
+                state.get("unsupported"),
             )
             messages = [SystemMessage(prompt), *state["messages"]]
             response = await model_with_tools.ainvoke(messages)
@@ -254,6 +282,33 @@ def build_graph(
             goto=f"{state['route']}_tools",
             update={"messages": [AIMessage(content="", tool_calls=[call])]},
         )
+
+    async def check(state: AgentState) -> Command:
+        """Send the answer only if what the agent looked up supports it."""
+        answer = state["messages"][-1]
+        turn = _current_turn(state["messages"])
+        contexts = [str(m.text) for m in turn if isinstance(m, ToolMessage)]
+        # Nothing was looked up (a greeting, asking for an email), or the help center had
+        # no answer and the agent said so: there is nothing to check against.
+        if not contexts or state.get("knowledge") == "not_found":
+            return Command(goto="remember")
+        question = _latest_question(state["messages"])
+        result = await groundedness_checker.check(
+            question, str(answer.text), [*contexts, state.get("memory", "")]
+        )
+        if result.grounded:
+            return Command(goto="remember", update={"unsupported": []})
+        attempts = state.get("grounding_attempts", 0) + 1
+        update: dict[str, Any] = {
+            "messages": [RemoveMessage(id=answer.id)],
+            "grounding_attempts": attempts,
+            "unsupported": result.unsupported,
+            "guardrail": {"type": "ungrounded", "unsupported": result.unsupported},
+        }
+        if attempts <= MAX_GROUNDING_RETRIES:
+            return Command(goto=f"{state['route']}_agent", update=update)
+        update["messages"].append(AIMessage(content=UNGROUNDED_MESSAGE))
+        return Command(goto="remember", update=update)
 
     action_tool_node = ToolNode(agent_tools["action"])
 
@@ -333,11 +388,12 @@ def build_graph(
         builder.add_conditional_edges(
             f"{route}_agent",
             tools_condition,
-            {"tools": "review" if route == "action" else f"{route}_tools", END: "remember"},
+            {"tools": "review" if route == "action" else f"{route}_tools", END: "check"},
         )
         builder.add_conditional_edges(
             f"{route}_tools", make_after_tools(route), ["grade", f"{route}_agent"]
         )
+    builder.add_node("check", check, destinations=(*AGENT_NODES, "remember"))
     builder.add_node("review", review, destinations=("action_tools", "approval"))
     builder.add_node("approval", approval, destinations=("action_agent", "grade"))
     builder.add_node("grade", grade, destinations=(*AGENT_NODES, "rewrite"))

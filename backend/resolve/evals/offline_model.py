@@ -133,7 +133,10 @@ class OfflineSupportModel(BaseChatModel):
 def offline_components() -> dict[str, Any]:
     """build_graph() arguments that keep an offline run free of model calls."""
     from resolve.graph.routing import KeywordRouter
+    from resolve.guardrails.groundedness import LexicalGroundednessChecker
+    from resolve.guardrails.injection import KeywordInjectionDetector
     from resolve.rag.grading import LexicalDocumentGrader, LexicalQueryRewriter
 
     return {"router": KeywordRouter(), "grader": LexicalDocumentGrader(),
-            "rewriter": LexicalQueryRewriter()}
+            "rewriter": LexicalQueryRewriter(), "injection_detector": KeywordInjectionDetector(),
+            "groundedness_checker": LexicalGroundednessChecker()}
