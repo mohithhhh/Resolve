@@ -12,6 +12,7 @@ from resolve.memory import reset_store
 from resolve.observability import tracing_status
 from resolve.routes.approvals import router as approvals_router
 from resolve.routes.chat import router as chat_router
+from resolve.routes.feedback import router as feedback_router
 from resolve.routes.memory import router as memory_router
 
 
@@ -40,6 +41,7 @@ def create_app() -> FastAPI:
     app.include_router(chat_router)
     app.include_router(approvals_router)
     app.include_router(memory_router)
+    app.include_router(feedback_router)
 
     return app
 

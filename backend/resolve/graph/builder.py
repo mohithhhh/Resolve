@@ -113,6 +113,8 @@ class AgentState(MessagesState):
     held_refunds: dict[str, dict[str, Any]]
     # Kept for the whole conversation: assistant message id -> sources it cites.
     citations: Annotated[dict[str, list[dict[str, Any]]], _merge]
+    # Assistant message id -> the trace of the turn that wrote it (for feedback scores).
+    traces: Annotated[dict[str, str], _merge]
 
 
 def _current_turn(messages: list[BaseMessage]) -> list[BaseMessage]:
@@ -121,6 +123,14 @@ def _current_turn(messages: list[BaseMessage]) -> list[BaseMessage]:
         if isinstance(messages[index], HumanMessage):
             return messages[index + 1 :]
     return messages
+
+
+def _final_answer(messages: list[BaseMessage]) -> AIMessage | None:
+    """The assistant's answer in the current turn: its last message with text."""
+    for message in reversed(_current_turn(messages)):
+        if isinstance(message, AIMessage) and message.text:
+            return message
+    return None
 
 
 def _latest_question(messages: list[BaseMessage]) -> str:
@@ -201,12 +211,16 @@ def build_graph(
             update["memory"] = customer_memory.describe(await customer_memory.load(store, user_id))
         return update
 
-    async def remember(state: AgentState) -> dict:
+    async def remember(state: AgentState, config: RunnableConfig) -> dict:
         user_id = state.get("user_id")
         if store is not None and user_id:
             question, turn = customer_memory.latest_turn(state["messages"])
             intent = (state.get("triage") or {}).get("intent", "other")
             await customer_memory.remember_turn(store, user_id, turn, question, intent)
+        trace_id = (config.get("configurable") or {}).get("trace_id")
+        answer = _final_answer(state["messages"])
+        if trace_id and answer is not None and answer.id:
+            return {"traces": {answer.id: trace_id}}
         return {}
 
     async def guard(state: AgentState) -> Command:

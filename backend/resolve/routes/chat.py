@@ -15,7 +15,7 @@ Stream events:
     guardrail    {"type": "prompt_injection", "reason": "..."}  the message was not answered
     retract      {"unsupported": [...]}  drop the answer streamed so far; a checked one follows
     error        {"message": "..."}
-    done         {}
+    done         {"message_id": "..."}  id of the answer, for feedback (absent if none)
 """
 
 import json
@@ -27,11 +27,14 @@ from fastapi import APIRouter, Depends, HTTPException, Path
 from fastapi.responses import StreamingResponse
 from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage, HumanMessage, ToolMessage
 from langgraph.graph.state import CompiledStateGraph
+from langgraph.store.base import BaseStore
 from pydantic import BaseModel, Field
 
+from resolve import feedback
 from resolve.agent import get_agent
 from resolve.graph.builder import AGENT_NODES
 from resolve.guardrails.pii import redact_sensitive
+from resolve.memory import get_store
 from resolve.observability import flush_traces, run_config
 
 logger = logging.getLogger(__name__)
@@ -56,10 +59,14 @@ class Source(BaseModel):
 
 
 class ChatMessage(BaseModel):
+    id: str | None = None
     role: Literal["user", "assistant", "tool"]
     content: str
     name: str | None = None
     sources: list[Source] = []
+    # Answers can be rated: whether this one can, and the customer's rating (1 or -1).
+    rateable: bool = False
+    feedback: int | None = None
 
 
 class PendingApproval(BaseModel):
@@ -91,6 +98,7 @@ def _sse(event: str, data: dict[str, Any]) -> str:
 
 async def _stream_turn(agent: CompiledStateGraph, request: ChatRequest) -> AsyncIterator[str]:
     config = run_config(request.thread_id, request.user_id)
+    answer_id: str | None = None
     # Card numbers, passwords and the like never reach the model, the history or a trace.
     redaction = redact_sensitive(request.message)
     if redaction.changed:
@@ -109,6 +117,8 @@ async def _stream_turn(agent: CompiledStateGraph, request: ChatRequest) -> Async
                     if node == "__interrupt__":
                         continue
                     update = update or {}
+                    if node == "remember" and update.get("traces"):
+                        answer_id = next(iter(update["traces"]))
                     if node == "guard" and update.get("guardrail"):
                         yield _sse("guardrail", update["guardrail"])
                     if node == "check" and update.get("guardrail"):
@@ -144,7 +154,7 @@ async def _stream_turn(agent: CompiledStateGraph, request: ChatRequest) -> Async
                         yield _sse("tool_call", {"name": call["name"]})
             elif isinstance(chunk, ToolMessage):
                 yield _sse("tool_result", {"name": chunk.name, "content": str(chunk.text)})
-        yield _sse("done", {})
+        yield _sse("done", {"message_id": answer_id} if answer_id else {})
     except Exception:
         logger.exception("Chat turn failed for thread %s", request.thread_id)
         yield _sse("error", {"message": "Something went wrong. Please try again."})
@@ -168,19 +178,23 @@ async def chat(request: ChatRequest, agent: Agent) -> StreamingResponse:
 
 
 def _to_chat_message(
-    message: BaseMessage, citations: dict[str, list[dict[str, Any]]]
+    message: BaseMessage, values: dict[str, Any], ratings: dict[str, int]
 ) -> ChatMessage | None:
     text = str(message.text)
     if isinstance(message, HumanMessage):
-        return ChatMessage(role="user", content=text)
+        return ChatMessage(id=message.id, role="user", content=text)
     if isinstance(message, AIMessage):
         # AI messages that only call tools have no text to show.
         if not text:
             return None
-        sources = [Source(**s) for s in citations.get(message.id or "", [])]
-        return ChatMessage(role="assistant", content=text, sources=sources)
+        key = message.id or ""
+        sources = [Source(**s) for s in (values.get("citations") or {}).get(key, [])]
+        return ChatMessage(
+            id=message.id, role="assistant", content=text, sources=sources,
+            rateable=key in (values.get("traces") or {}), feedback=ratings.get(key),
+        )
     if isinstance(message, ToolMessage):
-        return ChatMessage(role="tool", content=text, name=message.name)
+        return ChatMessage(id=message.id, role="tool", content=text, name=message.name)
     return None
 
 
@@ -188,12 +202,14 @@ def _to_chat_message(
 async def get_thread(
     thread_id: Annotated[str, Path(pattern=r"^[A-Za-z0-9_-]{8,64}$")],
     agent: Agent,
+    store: Annotated[BaseStore, Depends(get_store)],
 ) -> ThreadResponse:
     snapshot = await agent.aget_state({"configurable": {"thread_id": thread_id}})
     values = snapshot.values or {}
-    citations = values.get("citations") or {}
+    ratings = {key: f["score"] for key, f in (await feedback.load(store, thread_id)).items()}
     converted = [
-        m for m in (_to_chat_message(msg, citations) for msg in values.get("messages", [])) if m
+        m for m in (_to_chat_message(msg, values, ratings) for msg in values.get("messages", []))
+        if m
     ]
     pending = pending_approvals(snapshot)
     return ThreadResponse(
