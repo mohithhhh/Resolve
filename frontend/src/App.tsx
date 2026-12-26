@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { AdminPage } from './pages/AdminPage'
+import { DashboardPage } from './pages/DashboardPage'
 import { ChatPage } from './pages/ChatPage'
 
 function useHash(): string {
@@ -13,5 +14,8 @@ function useHash(): string {
 }
 
 export default function App() {
-  return useHash() === '#/admin' ? <AdminPage /> : <ChatPage />
+  const hash = useHash()
+  if (hash === '#/admin') return <AdminPage />
+  if (hash === '#/dashboard') return <DashboardPage />
+  return <ChatPage />
 }

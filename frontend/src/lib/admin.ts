@@ -65,3 +65,58 @@ export async function decide(
   if (!response.ok) throw new Error(await errorMessage(response, `Could not ${action}`))
   return response.json()
 }
+
+export interface DailyMetrics {
+  date: string
+  conversations: number
+  turns: number
+  cost_usd: number
+  latency_ms_p50: number | null
+  latency_ms_p95: number | null
+}
+
+export interface TurnMetrics {
+  thread_id: string
+  at: string
+  latency_ms: number
+  route: string | null
+  guardrails: string[]
+  cost_usd: number
+  input_tokens: number
+  output_tokens: number
+  error: boolean
+}
+
+export interface EvalRun {
+  date: string
+  mode: string
+  cases: number
+  metrics: Record<string, number | null>
+}
+
+export interface Metrics {
+  days: number
+  totals: {
+    conversations: number
+    turns: number
+    cost_usd: number
+    cost_per_conversation_usd: number | null
+    latency_ms_p50: number | null
+    latency_ms_p95: number | null
+    input_tokens: number
+    output_tokens: number
+    errors: number
+  }
+  daily: DailyMetrics[]
+  routes: Record<string, number>
+  guardrails: Record<string, number>
+  feedback: { up: number; down: number; satisfaction: number | null }
+  evals: EvalRun[]
+  recent: TurnMetrics[]
+}
+
+export async function fetchMetrics(days: number): Promise<Metrics> {
+  const response = await fetch(`/api/admin/metrics?days=${days}`, { headers: headers() })
+  if (!response.ok) throw new Error(await errorMessage(response, 'Could not load metrics'))
+  return response.json()
+}

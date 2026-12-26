@@ -54,9 +54,17 @@ export function AdminPage() {
           <h1 className="text-base font-semibold text-slate-900">Refund approvals</h1>
           <p className="text-xs text-slate-500">Refunds over $50 wait here for a person</p>
         </div>
-        <a href="#/" className="rounded-lg px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-100">
-          Back to chat
-        </a>
+        <nav className="flex items-center gap-1">
+          <a
+            href="#/dashboard"
+            className="rounded-lg px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-100"
+          >
+            Dashboard
+          </a>
+          <a href="#/" className="rounded-lg px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-100">
+            Back to chat
+          </a>
+        </nav>
       </header>
 
       <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-3 overflow-y-auto p-4">

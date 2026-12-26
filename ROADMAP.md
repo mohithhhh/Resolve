@@ -56,7 +56,7 @@ Work is split into weeks. Each item is a small, self-contained change.
 
 ## Week 5: Polish
 
-- [ ] Admin dashboard: cost per conversation, latency, eval scores over time
+- [x] Admin dashboard: cost per conversation, latency, eval scores over time
 - [ ] Rate limiting with Upstash Redis
 - [ ] Public demo mode with seeded customers
 - [ ] Architecture diagram
