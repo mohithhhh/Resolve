@@ -158,3 +158,9 @@ def test_chat_streams_the_handoff_when_escalated(make_client):
     assert [name for name, _ in events] == ["triage", "token", "done"]
     assert events[0][1]["escalate"] is True
     assert "passed this conversation to our support team" in events[1][1]["text"]
+
+
+def test_architecture_diagram_matches_the_graph():
+    from resolve.graph import diagram
+
+    assert diagram.main(["--check"]) == 0, "run: PYTHONPATH=backend python -m resolve.graph.diagram"
