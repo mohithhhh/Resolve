@@ -32,6 +32,7 @@ from pydantic import BaseModel, Field
 
 from resolve import feedback
 from resolve.metrics import TurnRecorder
+from resolve.ratelimit import rate_limit
 from resolve.agent import get_agent
 from resolve.graph.builder import AGENT_NODES
 from resolve.guardrails.pii import redact_sensitive
@@ -180,7 +181,12 @@ async def _stream_turn(
                 logger.exception("Could not record metrics for thread %s", request.thread_id)
 
 
-@router.post("/chat", responses={409: {"description": "Waiting for a refund decision"}})
+@router.post(
+    "/chat",
+    dependencies=[Depends(rate_limit("chat"))],
+    responses={409: {"description": "Waiting for a refund decision"},
+               429: {"description": "Too many messages"}},
+)
 async def chat(
     request: ChatRequest, agent: Agent, store: Annotated[BaseStore, Depends(get_store)]
 ) -> StreamingResponse:

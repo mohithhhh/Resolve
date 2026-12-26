@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 from resolve import feedback
 from resolve.agent import get_agent
 from resolve.memory import get_store
+from resolve.ratelimit import rate_limit
 from resolve.routes.chat import ThreadId
 
 router = APIRouter(prefix="/api")
@@ -28,7 +29,11 @@ class FeedbackResult(BaseModel):
     langfuse: bool
 
 
-@router.post("/feedback", responses={404: {"description": "No such answer"}})
+@router.post(
+    "/feedback",
+    dependencies=[Depends(rate_limit("feedback"))],
+    responses={404: {"description": "No such answer"}, 429: {"description": "Too many ratings"}},
+)
 async def rate_answer(
     request: FeedbackRequest,
     agent: Annotated[CompiledStateGraph, Depends(get_agent)],

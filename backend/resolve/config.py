@@ -53,6 +53,14 @@ class Settings(BaseSettings):
     prompt_source: Literal["local", "langfuse"] = "local"
     prompt_label: str = "production"
 
+    # Rate limits per client IP for chat messages (ratings get three times as many).
+    # Counters live in Upstash Redis when its REST URL and token are set, else in memory.
+    rate_limit_enabled: bool = True
+    rate_limit_per_minute: int = 10
+    rate_limit_per_day: int = 200
+    upstash_redis_rest_url: str | None = None
+    upstash_redis_rest_token: str | None = None
+
     # Protects the admin API (refund approvals). Empty = open, for local development only.
     admin_token: str | None = None
 

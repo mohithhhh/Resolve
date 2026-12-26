@@ -4,7 +4,6 @@ import pytest
 from fastapi.testclient import TestClient
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.store.memory import InMemoryStore
-
 from resolve.accounts.repository import InMemoryAccountRepository
 from resolve.agent import get_agent
 from resolve.config import get_settings
@@ -16,6 +15,7 @@ from resolve.rag.embeddings import HashingEmbeddings
 from resolve.rag.rerank import LexicalReranker
 from resolve.rag.retriever import HybridRetriever
 from resolve.rag.store import InMemoryKnowledgeStore
+from resolve.ratelimit import reset_counter
 
 
 @pytest.fixture(scope="session")
@@ -42,9 +42,14 @@ def _offline_settings(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("RAG_GRADING", "lexical")
     monkeypatch.setenv("TRIAGE", "keyword")
     monkeypatch.setenv("GROUNDEDNESS_CHECK", "lexical")
+    for name in ("UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("RATE_LIMIT_PER_MINUTE", "1000")
     get_settings.cache_clear()
+    reset_counter()
     yield
     get_settings.cache_clear()
+    reset_counter()
 
 
 @pytest.fixture
