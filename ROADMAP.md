@@ -61,4 +61,4 @@ Work is split into weeks. Each item is a small, self-contained change.
 - [x] Public demo mode with seeded customers
 - [x] Architecture diagram
 - [ ] README: live link, eval table, cost numbers, screenshots
-- [ ] Final cleanup and hardening
+- [x] Final cleanup and hardening

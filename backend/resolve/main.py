@@ -9,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from resolve.checkpoint import close_checkpointer
 from resolve.config import get_settings
 from resolve.demo import demo_info
+from resolve.hardening import install as install_hardening
 from resolve.memory import reset_store
 from resolve.observability import tracing_status
 from resolve.routes.admin import router as admin_router
@@ -32,9 +33,10 @@ def create_app() -> FastAPI:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_methods=["GET", "POST", "DELETE"],
+        allow_headers=["Authorization", "Content-Type"],
     )
+    install_hardening(app)
 
     @app.get("/api/health")
     async def health() -> dict[str, object]:

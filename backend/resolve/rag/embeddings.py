@@ -8,6 +8,7 @@ no API key and captures word overlap, which keeps local development and tests se
 import hashlib
 import math
 from functools import lru_cache
+from itertools import pairwise
 
 from langchain_core.embeddings import Embeddings
 
@@ -24,7 +25,7 @@ class HashingEmbeddings(Embeddings):
     def _embed(self, text: str) -> list[float]:
         vector = [0.0] * self.dimensions
         tokens = tokenize(text)
-        features = tokens + [f"{a}_{b}" for a, b in zip(tokens, tokens[1:])]
+        features = tokens + [f"{a}_{b}" for a, b in pairwise(tokens)]
         for feature in features:
             digest = hashlib.blake2b(feature.encode(), digest_size=8).digest()
             index = int.from_bytes(digest[:4], "big") % self.dimensions

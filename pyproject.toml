@@ -7,3 +7,16 @@ requires-python = ">=3.12"
 [tool.pytest.ini_options]
 pythonpath = ["backend"]
 testpaths = ["backend/tests"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+src = ["backend", "backend/tests"]
+extend-exclude = [".venv", "frontend"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF100"]
+ignore = ["SIM905"]  # word lists read better as one split string
+
+[tool.ruff.lint.isort]
+known-first-party = ["resolve", "tests", "fakes"]

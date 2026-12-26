@@ -5,6 +5,6 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
 
-from resolve.main import app  # noqa: E402
+from resolve.main import app
 
 __all__ = ["app"]

@@ -28,7 +28,7 @@ def test_tokenize_drops_stopwords_and_stems():
 
 
 def cosine(a, b):
-    return sum(x * y for x, y in zip(a, b))
+    return sum(x * y for x, y in zip(a, b, strict=True))
 
 
 def test_hashing_embeddings_are_normalised_and_deterministic():

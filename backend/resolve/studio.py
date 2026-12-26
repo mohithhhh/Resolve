@@ -8,7 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from resolve.graph import build_graph  # noqa: E402
-from resolve.llm import get_chat_model  # noqa: E402
+from resolve.graph import build_graph
+from resolve.llm import get_chat_model
 
 graph = build_graph(get_chat_model())

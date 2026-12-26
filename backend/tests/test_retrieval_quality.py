@@ -54,7 +54,7 @@ def ranks(retriever) -> list[int | None]:
 
 def test_expected_article_is_in_the_top_results(retriever):
     results = ranks(retriever)
-    misses = [q for (q, _), r in zip(LABELLED_QUESTIONS, results) if r is None]
+    misses = [q for (q, _), r in zip(LABELLED_QUESTIONS, results, strict=True) if r is None]
     hit_rate = 1 - len(misses) / len(LABELLED_QUESTIONS)
     assert hit_rate >= MIN_HIT_RATE, f"hit@4 {hit_rate:.0%}; missed: {misses}"
 

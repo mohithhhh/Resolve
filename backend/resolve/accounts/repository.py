@@ -206,21 +206,20 @@ class PostgresAccountRepository:
         thread_id: str | None = None,
     ) -> Refund:
         refund_id = _new_refund_id()
-        async with self.pool.connection() as conn:
-            async with conn.transaction():
-                row = await (
-                    await conn.execute(
-                        "INSERT INTO refunds "
-                        "(id, order_id, customer_id, amount_cents, reason, status, thread_id) "
-                        "VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING *",
-                        (refund_id, order.id, order.customer_id, amount_cents, reason, status,
-                         thread_id),
-                    )
-                ).fetchone()
-                if status == "approved":
-                    await conn.execute(
-                        "UPDATE orders SET status = 'refunded' WHERE id = %s", (order.id,)
-                    )
+        async with self.pool.connection() as conn, conn.transaction():
+            row = await (
+                await conn.execute(
+                    "INSERT INTO refunds "
+                    "(id, order_id, customer_id, amount_cents, reason, status, thread_id) "
+                    "VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING *",
+                    (refund_id, order.id, order.customer_id, amount_cents, reason, status,
+                     thread_id),
+                )
+            ).fetchone()
+            if status == "approved":
+                await conn.execute(
+                    "UPDATE orders SET status = 'refunded' WHERE id = %s", (order.id,)
+                )
         return Refund(**row)
 
     async def list_refunds(self, status: RefundStatus | None = None) -> list[Refund]:
@@ -240,19 +239,18 @@ class PostgresAccountRepository:
         self, refund_id: str, approved: bool, reviewer: str, note: str | None = None
     ) -> Refund | None:
         status = "approved" if approved else "rejected"
-        async with self.pool.connection() as conn:
-            async with conn.transaction():
-                row = await (
-                    await conn.execute(
-                        "UPDATE refunds SET status = %s, decided_at = now(), decided_by = %s, "
-                        "note = %s WHERE id = %s AND status = 'pending_approval' RETURNING *",
-                        (status, reviewer, note, refund_id),
-                    )
-                ).fetchone()
-                if row and approved:
-                    await conn.execute(
-                        "UPDATE orders SET status = 'refunded' WHERE id = %s", (row["order_id"],)
-                    )
+        async with self.pool.connection() as conn, conn.transaction():
+            row = await (
+                await conn.execute(
+                    "UPDATE refunds SET status = %s, decided_at = now(), decided_by = %s, "
+                    "note = %s WHERE id = %s AND status = 'pending_approval' RETURNING *",
+                    (status, reviewer, note, refund_id),
+                )
+            ).fetchone()
+            if row and approved:
+                await conn.execute(
+                    "UPDATE orders SET status = 'refunded' WHERE id = %s", (row["order_id"],)
+                )
         if row is None:
             return await self.get_refund(refund_id)
         return Refund(**row)
@@ -266,33 +264,32 @@ async def create_schema(pool: AsyncConnectionPool) -> None:
 async def seed(pool: AsyncConnectionPool, now: datetime | None = None) -> None:
     """Insert or reset the demo customers. Refunds are cleared so the demo starts fresh."""
     customers, subscriptions, orders = seed_records(now)
-    async with pool.connection() as conn:
-        async with conn.transaction():
-            await conn.execute("DELETE FROM refunds")
-            async with conn.cursor() as cur:
-                await cur.executemany(
-                    "INSERT INTO customers (id, name, email) VALUES (%s, %s, %s) "
-                    "ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, email = EXCLUDED.email",
-                    [(c.id, c.name, c.email) for c in customers],
-                )
-                await cur.executemany(
-                    "INSERT INTO subscriptions VALUES (%s, %s, %s, %s, %s, %s, %s, %s) "
-                    "ON CONFLICT (id) DO UPDATE SET plan = EXCLUDED.plan, "
-                    "billing_period = EXCLUDED.billing_period, status = EXCLUDED.status, "
-                    "seats = EXCLUDED.seats, started_on = EXCLUDED.started_on, "
-                    "renews_on = EXCLUDED.renews_on",
-                    [(s.id, s.customer_id, s.plan, s.billing_period, s.status, s.seats,
-                      s.started_on, s.renews_on) for s in subscriptions],
-                )
-                await cur.executemany(
-                    "INSERT INTO orders VALUES (%s, %s, %s, %s, %s, %s, %s) "
-                    "ON CONFLICT (id) DO UPDATE SET description = EXCLUDED.description, "
-                    "billing_period = EXCLUDED.billing_period, "
-                    "amount_cents = EXCLUDED.amount_cents, status = EXCLUDED.status, "
-                    "created_at = EXCLUDED.created_at",
-                    [(o.id, o.customer_id, o.description, o.billing_period, o.amount_cents,
-                      o.status, o.created_at) for o in orders],
-                )
+    async with pool.connection() as conn, conn.transaction():
+        await conn.execute("DELETE FROM refunds")
+        async with conn.cursor() as cur:
+            await cur.executemany(
+                "INSERT INTO customers (id, name, email) VALUES (%s, %s, %s) "
+                "ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, email = EXCLUDED.email",
+                [(c.id, c.name, c.email) for c in customers],
+            )
+            await cur.executemany(
+                "INSERT INTO subscriptions VALUES (%s, %s, %s, %s, %s, %s, %s, %s) "
+                "ON CONFLICT (id) DO UPDATE SET plan = EXCLUDED.plan, "
+                "billing_period = EXCLUDED.billing_period, status = EXCLUDED.status, "
+                "seats = EXCLUDED.seats, started_on = EXCLUDED.started_on, "
+                "renews_on = EXCLUDED.renews_on",
+                [(s.id, s.customer_id, s.plan, s.billing_period, s.status, s.seats,
+                  s.started_on, s.renews_on) for s in subscriptions],
+            )
+            await cur.executemany(
+                "INSERT INTO orders VALUES (%s, %s, %s, %s, %s, %s, %s) "
+                "ON CONFLICT (id) DO UPDATE SET description = EXCLUDED.description, "
+                "billing_period = EXCLUDED.billing_period, "
+                "amount_cents = EXCLUDED.amount_cents, status = EXCLUDED.status, "
+                "created_at = EXCLUDED.created_at",
+                [(o.id, o.customer_id, o.description, o.billing_period, o.amount_cents,
+                  o.status, o.created_at) for o in orders],
+            )
 
 
 _repository: AccountRepository | None = None

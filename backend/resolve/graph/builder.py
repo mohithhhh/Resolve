@@ -17,8 +17,9 @@ r"""The Resolve agent graph.
                                        \--(unsupported claims)--> <name>_agent (retry once)
 
 `guard` screens the customer's message for prompt injection; a flagged message gets a fixed
-reply from `blocked` and never reaches an agent or a tool. The supervisor picks one agent per turn. Each agent has its own prompt and tools, and its
-own tool node, so it can only run the tools it was given. Every help-center search is
+reply from `blocked` and never reaches an agent or a tool. The supervisor picks one agent per
+turn. Each agent has its own prompt and tools, and its own tool node, so it can only run the
+tools it was given. Every help-center search is
 graded; weak results trigger a rewritten search, up to MAX_QUERY_REWRITES times per turn.
 
 Before an answer that used tools is final, `check` makes sure the tool results support it.
@@ -45,15 +46,25 @@ from langchain_core.messages import (
     SystemMessage,
     ToolMessage,
 )
+from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import BaseTool
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.graph.state import CompiledStateGraph
-from langgraph.store.base import BaseStore
 from langgraph.prebuilt import ToolNode, tools_condition
-from langchain_core.runnables import RunnableConfig
+from langgraph.store.base import BaseStore
 from langgraph.types import Command, interrupt
 
+from resolve import memory as customer_memory
+from resolve.accounts import service
+from resolve.accounts.models import money
+from resolve.accounts.repository import get_account_repository
+from resolve.graph.account_tools import (
+    ACTION_TOOL_NAMES,
+    READ_TOOL_NAMES,
+    RepositoryProvider,
+    make_account_tools,
+)
 from resolve.graph.knowledge import (
     SEARCH_TOOL_NAME,
     RetrieverProvider,
@@ -66,20 +77,10 @@ from resolve.graph.prompts import (
     UNGROUNDED_MESSAGE,
     agent_prompt,
 )
+from resolve.graph.routing import ROUTES, Route, Router, default_router
 from resolve.guardrails.groundedness import GroundednessChecker, default_groundedness_checker
 from resolve.guardrails.injection import InjectionDetector, default_injection_detector
-from resolve.graph.routing import ROUTES, Route, Router, default_router
-from resolve.graph.account_tools import (
-    ACTION_TOOL_NAMES,
-    READ_TOOL_NAMES,
-    RepositoryProvider,
-    make_account_tools,
-)
 from resolve.rag.grading import DocumentGrader, QueryRewriter, default_grading
-from resolve import memory as customer_memory
-from resolve.accounts import service
-from resolve.accounts.models import money
-from resolve.accounts.repository import get_account_repository
 from resolve.rag.retriever import get_retriever
 
 MAX_QUERY_REWRITES = 2

@@ -3,6 +3,7 @@ import asyncio
 import httpx
 import pytest
 from langchain_core.messages import AIMessage
+
 from resolve import ratelimit
 from resolve.config import get_settings
 from tests.fakes import ScriptedChatModel

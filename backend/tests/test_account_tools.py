@@ -32,7 +32,8 @@ def test_lookup_customer_shows_plan(tools):
 
 
 def test_unknown_email(tools):
-    assert call(tools, "list_orders", email="x@y.test") == "No Northwind Cloud account uses the email x@y.test."
+    assert (call(tools, "list_orders", email="x@y.test")
+            == "No Northwind Cloud account uses the email x@y.test.")
 
 
 def test_list_orders_newest_first(tools):

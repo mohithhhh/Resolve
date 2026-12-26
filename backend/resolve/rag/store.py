@@ -25,7 +25,7 @@ class KnowledgeStore(Protocol):
 
 
 def _cosine(a: list[float], b: list[float]) -> float:
-    dot = sum(x * y for x, y in zip(a, b))
+    dot = sum(x * y for x, y in zip(a, b, strict=True))
     norm = math.sqrt(sum(x * x for x in a)) * math.sqrt(sum(y * y for y in b))
     return dot / norm if norm else 0.0
 
@@ -49,7 +49,7 @@ class _BM25:
     def scores(self, query: str) -> list[float]:
         terms = set(tokenize(query))
         results = []
-        for doc, length in zip(self.docs, self.lengths):
+        for doc, length in zip(self.docs, self.lengths, strict=True):
             score = 0.0
             for term in terms:
                 tf = doc.get(term, 0)
@@ -76,13 +76,14 @@ class InMemoryKnowledgeStore:
         return cls(chunks, vectors)
 
     async def vector_search(self, embedding: list[float], k: int) -> list[ScoredChunk]:
-        scored = [ScoredChunk(c, _cosine(embedding, v)) for c, v in zip(self.chunks, self.vectors)]
+        pairs = zip(self.chunks, self.vectors, strict=True)
+        scored = [ScoredChunk(c, _cosine(embedding, v)) for c, v in pairs]
         return sorted(scored, key=lambda s: s.score, reverse=True)[:k]
 
     async def keyword_search(self, query: str, k: int) -> list[ScoredChunk]:
         scored = [
             ScoredChunk(c, score)
-            for c, score in zip(self.chunks, self._bm25.scores(query))
+            for c, score in zip(self.chunks, self._bm25.scores(query), strict=True)
             if score > 0
         ]
         return sorted(scored, key=lambda s: s.score, reverse=True)[:k]
@@ -157,11 +158,10 @@ class PostgresKnowledgeStore:
             (c.id, c.source, c.title, c.category, c.section, c.content, _vector_literal(v))
             for c, v in zip(chunks, vectors, strict=True)
         ]
-        async with self.pool.connection() as conn:
-            async with conn.transaction():
-                async with conn.cursor() as cur:
-                    await cur.executemany(
-                        f"""
+        async with self.pool.connection() as conn, conn.transaction():
+            async with conn.cursor() as cur:
+                await cur.executemany(
+                    f"""
                         INSERT INTO {self.TABLE}
                             (id, source, title, category, section, content, embedding)
                         VALUES (%s, %s, %s, %s, %s, %s, %s::vector)
@@ -171,11 +171,11 @@ class PostgresKnowledgeStore:
                             content = EXCLUDED.content, embedding = EXCLUDED.embedding,
                             updated_at = now()
                         """,
-                        rows,
-                    )
-                await conn.execute(
-                    f"DELETE FROM {self.TABLE} WHERE NOT (id = ANY(%s))", ([c.id for c in chunks],)
+                    rows,
                 )
+            await conn.execute(
+                f"DELETE FROM {self.TABLE} WHERE NOT (id = ANY(%s))", ([c.id for c in chunks],)
+            )
 
     async def count(self) -> int:
         async with self.pool.connection() as conn:

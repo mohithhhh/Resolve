@@ -84,7 +84,8 @@ class OfflineSupportModel(BaseChatModel):
         return ChatResult(generations=[ChatGeneration(message=self._reply(messages))])
 
     def _call(self, name: str, **args: str) -> AIMessage:
-        return AIMessage(content="", tool_calls=[{"name": name, "args": args, "id": f"call-{uuid4().hex[:8]}"}])
+        call_id = f"call-{uuid4().hex[:8]}"
+        return AIMessage(content="", tool_calls=[{"name": name, "args": args, "id": call_id}])
 
     def _reply(self, messages: list[BaseMessage]) -> AIMessage:
         system = next((str(m.content) for m in messages if isinstance(m, SystemMessage)), "")

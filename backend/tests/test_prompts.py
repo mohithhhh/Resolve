@@ -3,6 +3,7 @@ from types import SimpleNamespace
 import pytest
 from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.messages import AIMessage
+
 from resolve.config import get_settings
 from resolve.graph.prompts import (
     LOCAL_PROMPTS,
