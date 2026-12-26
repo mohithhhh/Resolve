@@ -154,7 +154,7 @@ export function DashboardPage() {
                   <DailyBars
                     label="Conversations"
                     points={data.daily.map((d) => ({ date: d.date, value: d.conversations }))}
-                    format={(v) => String(Math.round(v))}
+                    format={(v) => (Number.isInteger(v) ? String(v) : v.toFixed(1))}
                   />
                 </Card>
                 <Card title="Estimated cost per day">

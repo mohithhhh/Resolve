@@ -4,7 +4,17 @@ An AI customer-support agent for a fictional SaaS company. Resolve answers quest
 knowledge base, looks up account data, and drafts refunds or plan changes that a human must
 approve before they go through. An admin console shows traces, eval scores and cost.
 
-> Status: under active development. See [ROADMAP.md](ROADMAP.md) for progress.
+**Live demo:** not deployed yet. Follow [Deploying to Vercel](#deploying-to-vercel) to run
+your own; set `DEMO_MODE=true` for the public demo described [below](#public-demo-mode).
+
+![The chat: a sourced answer, then a refund waiting for a person](docs/screenshots/chat.png)
+
+| Demo customers to try | Refund approvals | Dashboard |
+|---|---|---|
+| ![Demo panel](docs/screenshots/demo.png) | ![Approval queue](docs/screenshots/approvals.png) | ![Dashboard](docs/screenshots/dashboard.png) |
+
+The screenshots come from the app running on its offline, rule-based model (the one the
+tests and offline evals use), so the wording is simpler than Claude's.
 
 ## Stack
 
@@ -13,11 +23,15 @@ approve before they go through. An admin console shows traces, eval scores and c
 | Frontend | React, TypeScript, Vite, Tailwind CSS |
 | Backend | FastAPI (Python), deployed as a Vercel Function |
 | Agent | LangGraph (graph, state, human-in-the-loop), LangChain (models, tools, retrievers) |
-| Memory | Postgres (Neon) via `langgraph-checkpoint-postgres` |
+| Memory | Postgres (Neon) via `langgraph-checkpoint-postgres`, LangGraph store |
+| Rate limits | Upstash Redis (REST), or in memory |
 | Observability | Langfuse (production traces, cost, prompts, feedback), LangSmith (Studio, offline evals) |
 | Hosting | Vercel |
 
 ## How it works
+
+Diagrams of the whole system, one turn and the full agent graph (generated from the code)
+are in [docs/architecture.md](docs/architecture.md).
 
 ```
 START -> guard --> supervisor --(triage)--> knowledge_agent | account_agent | action_agent
@@ -59,7 +73,8 @@ api/index.py        Vercel entrypoint (imports the FastAPI app)
 backend/resolve/    FastAPI app, LangGraph graph, tools, observability
 backend/tests/      pytest suite (runs without API keys)
 data/help/          the help-center articles the agent answers from
-evals/              golden dataset and eval baseline
+docs/               architecture diagrams and screenshots
+evals/              golden dataset, eval baseline and score history
 frontend/           React + TypeScript chat UI
 langgraph.json      LangGraph Studio config
 vercel.json         Vercel build and routing config
@@ -187,18 +202,77 @@ The HTTP server has no authentication, so keep it on a private network.
 langgraph dev                 # opens Studio for the `resolve` graph
 ```
 
+## Dashboard
+
+`#/dashboard` shows, for the last 7, 14 or 30 days: conversations, cost per conversation,
+median and 95th-percentile response time, the share of helpful ratings, which agent handled
+each message, how often each guardrail fired, the latest messages and the eval scores over
+time. Every chat turn records its latency, route, guardrails and token usage (from LangChain's
+usage callback) in the LangGraph store; `GET /api/admin/metrics` aggregates them. Eval runs
+started with `--record` are appended to `evals/history.jsonl`, which feeds the eval table.
+
+### What it costs
+
+Cost is computed from each turn's real input and output tokens and the model's list price:
+
+| Model | Input, $ per million tokens | Output, $ per million tokens |
+|---|---|---|
+| Claude Sonnet 5.5 (default) | 2.00 | 10.00 |
+| Claude Opus 5.5 | 4.00 | 20.00 |
+| Claude Haiku 5.5 | 0.10 | 0.50 |
+
+Set `LLM_INPUT_PRICE` and `LLM_OUTPUT_PRICE` to override them. As a worked example (not a
+measurement): a turn that uses 8,000 input and 500 output tokens on Sonnet 5.5 costs
+8,000 × $2 / 1M + 500 × $10 / 1M = **$0.021**. A turn includes the supervisor's triage, the
+agent's calls, search grading and the groundedness check, so the dashboard's real numbers are
+the ones to trust once the app runs with a model key.
+
+## Rate limits
+
+Each client IP gets `RATE_LIMIT_PER_MINUTE` (10) chat messages a minute and
+`RATE_LIMIT_PER_DAY` (200) a day; ratings get three times as many. Over the limit the API
+answers `429` with `Retry-After`, and the chat shows the message. With
+`UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` set, the counters live in Upstash
+Redis and are shared by every serverless instance; without them they are kept in memory. If
+Upstash can't be reached, requests are let through rather than failing.
+
+## Public demo mode
+
+With `DEMO_MODE=true`, an empty chat shows five made-up Northwind Cloud customers (a refund
+inside the 14-day window, a double charge, a failed payment, a refund that should be refused,
+a free-plan user), each with messages to try, plus prompts that set off the guardrails and the
+handoff. The approval queue and dashboard open without the admin token, so visitors can
+approve the refunds they ask for. All the data is seed data; reseed to reset it.
+
+## Security
+
+- Card numbers, government ids, IBANs and secrets are removed before a message reaches the
+  model or a trace; Langfuse masks emails and phone numbers as well.
+- Prompt-injection screening, refunds over $50 held for a person, and a groundedness check on
+  every answer (see [Guardrails](#guardrails)).
+- The admin API needs `ADMIN_TOKEN` (compared in constant time) unless demo mode is on.
+- Request bodies are capped at 64 KB, inputs have length limits, CORS allows only the methods
+  and headers the app uses, and unexpected errors return a generic message.
+- API responses send `nosniff`, `DENY` framing and `no-store`; `vercel.json` adds a strict
+  Content-Security-Policy for the frontend.
+
 ## Deploying to Vercel
 
 1. Import the repository in Vercel. `vercel.json` builds the frontend and serves the
    FastAPI app from `api/index.py` under `/api`.
 2. Add the variables from `.env.example` in the project's Environment Variables settings.
-   Use Neon's pooled connection string for `DATABASE_URL`.
-3. Deploy, then open `/api/health` to confirm which tracers are on.
+   Use Neon's pooled connection string for `DATABASE_URL`, set `ADMIN_TOKEN`, and add the
+   Upstash keys so rate limits hold across instances.
+3. Seed the database once from your machine with `DATABASE_URL` set:
+   `PYTHONPATH=backend python -m resolve.accounts.seed` and
+   `PYTHONPATH=backend python -m resolve.rag.ingest`.
+4. Deploy, then open `/api/health` to confirm which tracers are on.
 
 ## Tests
 
 ```bash
 pytest
+ruff check backend api
 ```
 
 The tests use a scripted chat model, so they need no API keys. Set `TEST_DATABASE_URL` to a
@@ -213,16 +287,22 @@ lists the expected agent, a reference answer, key facts, the articles to cite, t
 to make and whether the refund should wait for approval. A test checks the dataset against
 the articles and the refund policy, so it can't drift out of date.
 
-Every case runs in a fresh conversation and gets these scores (0 to 1):
+Every case runs in a fresh conversation and gets these scores (0 to 1). The scores column is
+the current offline baseline (`evals/baseline.json`): the rule-based model with word-overlap
+judges, so it measures routing, tools, approvals and retrieval rather than Claude's writing.
 
-| Metric | What it checks |
-|---|---|
-| routing_accuracy | the supervisor picked the expected agent (or handed off) |
-| tool_correctness | expected tools called with the right arguments; 0 if a forbidden tool ran |
-| approval_correctness | the turn paused for approval exactly when it should |
-| source_hit | an expected help article was retrieved |
-| faithfulness | every claim is supported by what was retrieved or looked up |
-| relevance | the answer addresses the question and agrees with the reference |
+
+| Metric | What it checks | Offline score |
+|---|---|---|
+| routing_accuracy | the supervisor picked the expected agent (or handed off) | 1.00 |
+| tool_correctness | expected tools called with the right arguments; 0 if a forbidden tool ran | 1.00 |
+| approval_correctness | the turn paused for approval exactly when it should | 1.00 |
+| source_hit | an expected help article was retrieved | 0.97 |
+| faithfulness | every claim is supported by what was retrieved or looked up | 0.96 |
+| relevance | the answer addresses the question and agrees with the reference | 0.72 |
+
+Scores for the real model need an `ANTHROPIC_API_KEY`; run the second command below with
+`--record` to add them to the dashboard.
 
 ```bash
 # No API keys: a rule-based model and word-overlap judges score the plumbing

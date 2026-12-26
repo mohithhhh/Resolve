@@ -60,5 +60,5 @@ Work is split into weeks. Each item is a small, self-contained change.
 - [x] Rate limiting with Upstash Redis
 - [x] Public demo mode with seeded customers
 - [x] Architecture diagram
-- [ ] README: live link, eval table, cost numbers, screenshots
+- [x] README: live link, eval table, cost numbers, screenshots
 - [x] Final cleanup and hardening
