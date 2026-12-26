@@ -61,6 +61,10 @@ class Settings(BaseSettings):
     upstash_redis_rest_url: str | None = None
     upstash_redis_rest_token: str | None = None
 
+    # Public demo: show made-up customers to try, and open the approval queue and dashboard
+    # to visitors (all data is seed data).
+    demo_mode: bool = False
+
     # Protects the admin API (refund approvals). Empty = open, for local development only.
     admin_token: str | None = None
 

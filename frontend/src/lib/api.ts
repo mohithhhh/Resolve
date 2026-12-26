@@ -62,3 +62,24 @@ export async function forgetMe(): Promise<void> {
   const response = await fetch(`/api/users/${currentUserId()}/memory`, { method: 'DELETE' })
   if (!response.ok) throw new Error(await errorMessage(response, 'Could not forget you'))
 }
+
+export interface Persona {
+  name: string
+  email: string
+  plan: string
+  story: string
+  tries: string[]
+}
+
+export interface DemoInfo {
+  enabled: boolean
+  personas: Persona[]
+  also_try: string[]
+}
+
+/** Made-up customers to try in the public demo; `enabled` is false outside demo mode. */
+export async function fetchDemo(): Promise<DemoInfo> {
+  const response = await fetch('/api/demo')
+  if (!response.ok) return { enabled: false, personas: [], also_try: [] }
+  return response.json()
+}

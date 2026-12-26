@@ -30,8 +30,10 @@ logger = logging.getLogger(__name__)
 
 
 def require_admin(authorization: Annotated[str | None, Header()] = None) -> None:
-    token = get_settings().admin_token
-    if not token:
+    settings = get_settings()
+    token = settings.admin_token
+    # In demo mode visitors approve the refunds they ask for; all the data is seed data.
+    if not token or settings.demo_mode:
         return
     scheme, _, supplied = (authorization or "").partition(" ")
     if scheme.lower() != "bearer" or not secrets.compare_digest(supplied, token):

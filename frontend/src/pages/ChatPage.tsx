@@ -1,8 +1,10 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ApprovalNotice } from '../components/ApprovalNotice'
 import { Composer } from '../components/Composer'
+import { DemoPanel } from '../components/DemoPanel'
 import { MessageBubble } from '../components/MessageBubble'
 import { TriageBanner } from '../components/TriageBanner'
+import { fetchDemo, type DemoInfo } from '../lib/api'
 import { useChat } from '../lib/useChat'
 
 const SUGGESTIONS = [
@@ -26,6 +28,13 @@ export function ChatPage() {
     forget,
   } = useChat()
   const bottomRef = useRef<HTMLDivElement>(null)
+  const [demo, setDemo] = useState<DemoInfo | null>(null)
+
+  useEffect(() => {
+    fetchDemo()
+      .then(setDemo)
+      .catch(() => setDemo(null))
+  }, [])
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -35,7 +44,14 @@ export function ChatPage() {
     <div className="flex h-full flex-col bg-slate-50">
       <header className="flex items-center justify-between border-b border-slate-200 bg-white px-4 py-3">
         <div>
-          <h1 className="text-base font-semibold text-slate-900">Northwind Cloud Support</h1>
+          <h1 className="flex items-center gap-2 text-base font-semibold text-slate-900">
+            Northwind Cloud Support
+            {demo?.enabled && (
+              <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-700">
+                Demo
+              </span>
+            )}
+          </h1>
           <p className="text-xs text-slate-500">Powered by Resolve</p>
         </div>
         <div className="flex items-center gap-1">
@@ -56,6 +72,12 @@ export function ChatPage() {
           >
             Approvals
           </a>
+          <a
+            href="#/dashboard"
+            className="rounded-lg px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-100"
+          >
+            Dashboard
+          </a>
           <button
             onClick={newConversation}
             className="rounded-lg px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-100"
@@ -66,7 +88,8 @@ export function ChatPage() {
       </header>
 
       <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-3 overflow-y-auto p-4">
-        {messages.length === 0 && (
+        {messages.length === 0 && demo?.enabled && <DemoPanel demo={demo} onTry={send} />}
+        {messages.length === 0 && !demo?.enabled && (
           <div className="m-auto text-center">
             <p className="mb-3 text-sm text-slate-500">Hi! How can we help today?</p>
             <div className="flex flex-wrap justify-center gap-2">

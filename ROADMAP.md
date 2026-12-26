@@ -58,7 +58,7 @@ Work is split into weeks. Each item is a small, self-contained change.
 
 - [x] Admin dashboard: cost per conversation, latency, eval scores over time
 - [x] Rate limiting with Upstash Redis
-- [ ] Public demo mode with seeded customers
+- [x] Public demo mode with seeded customers
 - [ ] Architecture diagram
 - [ ] README: live link, eval table, cost numbers, screenshots
 - [ ] Final cleanup and hardening

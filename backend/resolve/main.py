@@ -8,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from resolve.checkpoint import close_checkpointer
 from resolve.config import get_settings
+from resolve.demo import demo_info
 from resolve.memory import reset_store
 from resolve.observability import tracing_status
 from resolve.routes.admin import router as admin_router
@@ -38,6 +39,11 @@ def create_app() -> FastAPI:
     @app.get("/api/health")
     async def health() -> dict[str, object]:
         return {"status": "ok", "tracing": tracing_status()}
+
+    @app.get("/api/demo")
+    async def demo() -> dict[str, object]:
+        """Customers to try in the public demo (empty unless DEMO_MODE is on)."""
+        return demo_info()
 
     app.include_router(chat_router)
     app.include_router(approvals_router)
