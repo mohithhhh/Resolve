@@ -10,6 +10,7 @@ from resolve.checkpoint import close_checkpointer
 from resolve.config import get_settings
 from resolve.memory import reset_store
 from resolve.observability import tracing_status
+from resolve.routes.admin import router as admin_router
 from resolve.routes.approvals import router as approvals_router
 from resolve.routes.chat import router as chat_router
 from resolve.routes.feedback import router as feedback_router
@@ -42,6 +43,7 @@ def create_app() -> FastAPI:
     app.include_router(approvals_router)
     app.include_router(memory_router)
     app.include_router(feedback_router)
+    app.include_router(admin_router)
 
     return app
 

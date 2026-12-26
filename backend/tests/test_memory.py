@@ -73,7 +73,7 @@ def test_memory_is_per_user_and_needs_a_user_id(make_client):
     chat(client, "thread-anon-001", "Hello", user_id=None)
     assert "remember about this customer" not in system_prompts(model)[-1]
     # Each user has their own namespace; the anonymous chat stored nothing.
-    assert sorted(asyncio.run(store.alist_namespaces())) == [
+    assert sorted(asyncio.run(store.alist_namespaces(prefix=("customers",)))) == [
         ("customers", "someone-else-1"), ("customers", USER),
     ]
 

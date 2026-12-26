@@ -31,6 +31,7 @@ from langgraph.store.base import BaseStore
 from pydantic import BaseModel, Field
 
 from resolve import feedback
+from resolve.metrics import TurnRecorder
 from resolve.agent import get_agent
 from resolve.graph.builder import AGENT_NODES
 from resolve.guardrails.pii import redact_sensitive
@@ -96,12 +97,17 @@ def _sse(event: str, data: dict[str, Any]) -> str:
     return f"event: {event}\ndata: {json.dumps(data)}\n\n"
 
 
-async def _stream_turn(agent: CompiledStateGraph, request: ChatRequest) -> AsyncIterator[str]:
+async def _stream_turn(
+    agent: CompiledStateGraph, request: ChatRequest, store: BaseStore | None = None
+) -> AsyncIterator[str]:
     config = run_config(request.thread_id, request.user_id)
+    recorder = TurnRecorder(request.thread_id, config["configurable"]["trace_id"])
+    config["callbacks"] = [*config["callbacks"], recorder.usage]
     answer_id: str | None = None
     # Card numbers, passwords and the like never reach the model, the history or a trace.
     redaction = redact_sensitive(request.message)
     if redaction.changed:
+        recorder.guardrails.append("pii_redacted")
         yield _sse("redacted", {"kinds": list(redaction.kinds), "message": redaction.text})
     try:
         async for mode, payload in agent.astream(
@@ -112,6 +118,7 @@ async def _stream_turn(agent: CompiledStateGraph, request: ChatRequest) -> Async
             if mode == "updates":
                 for interrupt in payload.get("__interrupt__", ()):
                     if isinstance(interrupt.value, dict):
+                        recorder.paused = True
                         yield _sse("approval", interrupt.value)
                 for node, update in payload.items():
                     if node == "__interrupt__":
@@ -120,14 +127,19 @@ async def _stream_turn(agent: CompiledStateGraph, request: ChatRequest) -> Async
                     if node == "remember" and update.get("traces"):
                         answer_id = next(iter(update["traces"]))
                     if node == "guard" and update.get("guardrail"):
+                        recorder.guardrails.append(update["guardrail"]["type"])
                         yield _sse("guardrail", update["guardrail"])
                     if node == "check" and update.get("guardrail"):
+                        recorder.guardrails.append("ungrounded")
                         yield _sse("retract", {"unsupported": update["guardrail"]["unsupported"]})
                         # The safe reply, if the retry failed too: sent after the retraction.
                         for message in update.get("messages") or []:
                             if isinstance(message, AIMessage) and message.text:
                                 yield _sse("token", {"text": str(message.text)})
                     if node == "supervisor" and update.get("triage"):
+                        recorder.route = update["route"]
+                        recorder.intent = update["triage"].get("intent")
+                        recorder.escalated = bool(update.get("escalated"))
                         yield _sse("triage", update["triage"])
                         if not update.get("escalated"):
                             yield _sse("route", {"agent": update["route"]})
@@ -156,14 +168,22 @@ async def _stream_turn(agent: CompiledStateGraph, request: ChatRequest) -> Async
                 yield _sse("tool_result", {"name": chunk.name, "content": str(chunk.text)})
         yield _sse("done", {"message_id": answer_id} if answer_id else {})
     except Exception:
+        recorder.error = True
         logger.exception("Chat turn failed for thread %s", request.thread_id)
         yield _sse("error", {"message": "Something went wrong. Please try again."})
     finally:
         flush_traces()
+        if store is not None:
+            try:
+                await recorder.finish(store)
+            except Exception:  # metrics must never break a turn
+                logger.exception("Could not record metrics for thread %s", request.thread_id)
 
 
 @router.post("/chat", responses={409: {"description": "Waiting for a refund decision"}})
-async def chat(request: ChatRequest, agent: Agent) -> StreamingResponse:
+async def chat(
+    request: ChatRequest, agent: Agent, store: Annotated[BaseStore, Depends(get_store)]
+) -> StreamingResponse:
     snapshot = await agent.aget_state({"configurable": {"thread_id": request.thread_id}})
     if pending_approvals(snapshot):
         raise HTTPException(
@@ -171,7 +191,7 @@ async def chat(request: ChatRequest, agent: Agent) -> StreamingResponse:
             detail="This conversation is waiting for the billing team to decide on a refund.",
         )
     return StreamingResponse(
-        _stream_turn(agent, request),
+        _stream_turn(agent, request, store),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )

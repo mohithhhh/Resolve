@@ -25,6 +25,7 @@ import sys
 import time
 from collections import defaultdict
 from dataclasses import asdict, dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from statistics import mean
 from typing import Any
@@ -335,6 +336,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--summary", type=Path, default=None, help="also write markdown here")
     parser.add_argument("--langsmith", action="store_true")
     parser.add_argument("--langfuse", action="store_true")
+    parser.add_argument("--record", action="store_true",
+                        help="append this run's scores to evals/history.jsonl (the dashboard)")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.WARNING)
 
@@ -400,9 +403,22 @@ def main(argv: list[str] | None = None) -> int:
             baselines[mode] = {"metrics": summary["metrics"], "errors": summary["errors"]}
             args.baseline.write_text(json.dumps(baselines, indent=2) + "\n")
             print(f"Updated {args.baseline} for {mode}.")
+    if args.record and full_run:
+        record_history(summary, mode)
     if regressions and args.fail_on_regression:
         return 1
     return 0
+
+
+HISTORY_PATH = EVALS_DIR / "history.jsonl"
+
+
+def record_history(summary: dict[str, Any], mode: str, path: Path = HISTORY_PATH) -> None:
+    """Append a full run's scores to the eval history the admin dashboard charts."""
+    entry = {"date": datetime.now(UTC).date().isoformat(), "mode": mode,
+             "cases": summary["cases"], "metrics": summary["metrics"]}
+    with path.open("a") as f:
+        f.write(json.dumps(entry) + "\n")
 
 
 if __name__ == "__main__":

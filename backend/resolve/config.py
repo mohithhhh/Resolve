@@ -12,6 +12,10 @@ class Settings(BaseSettings):
 
     llm_model: str = "anthropic:claude-sonnet-5-5"
     llm_temperature: float = 0.0
+    # Dollars per million tokens for the dashboard's cost estimate. Empty = the built-in
+    # price list for Claude models.
+    llm_input_price: float | None = None
+    llm_output_price: float | None = None
 
     database_url: str | None = None
 

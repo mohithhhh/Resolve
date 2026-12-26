@@ -1,0 +1,1 @@
+{"date": "2026-12-26", "mode": "offline-lexical", "cases": 104, "metrics": {"routing_accuracy": 1.0, "tool_correctness": 1.0, "approval_correctness": 1.0, "source_hit": 0.971, "faithfulness": 0.959, "relevance": 0.718}}
